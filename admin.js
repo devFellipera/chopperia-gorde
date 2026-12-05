@@ -1,5 +1,11 @@
 
 (() => {
+  "use strict";
+
+  // =====================================================
+  // 1. CONFIGURAÇÃO E CONEXÃO COM SUPABASE
+  // =====================================================
+
   const cfg = window.GORDE_CONFIG || {};
 
   const valid =
@@ -18,10 +24,21 @@
 
   const $ = id => document.getElementById(id);
 
+
+  // =====================================================
+  // 2. VARIÁVEIS GLOBAIS
+  // =====================================================
+
   let products = [];
   let coupons = [];
   let orders = [];
+
   let selectedCategory = "all";
+
+  // Guarda as categorias vinculadas a cada cupom.
+  // Chave: ID do cupom.
+  // Valor: lista de categorias.
+  let couponCategoryMap = new Map();
 
   const ORDER_STATUSES = [
     "Novo",
@@ -30,6 +47,11 @@
     "Finalizado",
     "Cancelado"
   ];
+
+
+  // =====================================================
+  // 3. FUNÇÕES AUXILIARES
+  // =====================================================
 
   function msg(text) {
     alert(text);
@@ -87,9 +109,10 @@
     });
   }
 
-  // =========================
-  // SESSÃO E PAINEL
-  // =========================
+
+  // =====================================================
+  // 4. SESSÃO E PAINEL ADMINISTRATIVO
+  // =====================================================
 
   async function session() {
     if (!sb) {
@@ -124,9 +147,10 @@
     );
   }
 
-  // =========================
-  // ABAS
-  // =========================
+
+  // =====================================================
+  // 5. NAVEGAÇÃO ENTRE ABAS
+  // =====================================================
 
   function activateTab(tab) {
     const selectedTab = [
@@ -159,9 +183,10 @@
     });
   });
 
-  // =========================
-  // PRODUTOS
-  // =========================
+
+  // =====================================================
+  // 6. GERENCIAMENTO DE PRODUTOS
+  // =====================================================
 
   async function loadProducts() {
     if (!sb) return;
@@ -178,7 +203,9 @@
     }
 
     products = data || [];
+
     renderProducts();
+    renderCouponCategoryOptions();
   }
 
   function renderProducts() {
@@ -283,13 +310,18 @@
 
     $("formTitle").textContent = "Editar produto";
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth"
+    });
   }
 
   function clearProductForm() {
     $("productForm").reset();
+
     $("productId").value = "";
     $("pAvailable").checked = true;
+
     $("formTitle").textContent = "Adicionar produto";
   }
 
@@ -352,7 +384,9 @@
       }
 
       clearProductForm();
+
       await loadProducts();
+
       msg("Produto salvo com sucesso!");
 
     } catch (error) {
@@ -382,12 +416,85 @@
     }
 
     await loadProducts();
+
     msg("Produto excluído com sucesso!");
   }
 
-  // =========================
-  // CUPONS
-  // =========================
+
+  // =====================================================
+  // 7. CUPONS - SELEÇÃO DE CATEGORIAS
+  // =====================================================
+
+  function getProductCategories() {
+    const categories = new Map();
+
+    products.forEach(product => {
+      const category = String(product.category || "").trim();
+
+      if (!category) return;
+
+      const key = normalizeCategory(category);
+
+      if (!categories.has(key)) {
+        categories.set(key, category);
+      }
+    });
+
+    return [...categories.values()]
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+
+  function renderCouponCategoryOptions(selectedCategories = []) {
+    const list = $("couponCategoriesList");
+    const picker = $("couponCategoryPicker");
+    const applyAll = $("cApplyToAll");
+
+    if (!list || !picker || !applyAll) return;
+
+    picker.hidden = applyAll.checked;
+
+    if (applyAll.checked) {
+      list.innerHTML = "";
+      return;
+    }
+
+    const categories = getProductCategories();
+
+    if (!categories.length) {
+      list.innerHTML = `
+        <p class="muted">
+          Nenhuma categoria encontrada nos produtos.
+        </p>
+      `;
+      return;
+    }
+
+    const selected = new Set(
+      selectedCategories.map(normalizeCategory)
+    );
+
+    list.innerHTML = categories.map(category => `
+      <label class="check-label coupon-category-option-label">
+        <input
+          type="checkbox"
+          class="coupon-category-option"
+          value="${esc(category)}"
+          ${selected.has(normalizeCategory(category)) ? "checked" : ""}
+        >
+
+        <span>${esc(category)}</span>
+      </label>
+    `).join("");
+  }
+
+  $("cApplyToAll").addEventListener("change", () => {
+    renderCouponCategoryOptions();
+  });
+
+
+  // =====================================================
+  // 8. CUPONS - CARREGAR DO SUPABASE
+  // =====================================================
 
   async function loadCoupons() {
     if (!sb) return;
@@ -398,16 +505,56 @@
       .order("created_at", { ascending: false });
 
     if (error) {
-      $("adminCoupons").innerHTML =
-        '<p class="muted">Não foi possível carregar os cupons. Confira se executou o SQL.</p>';
+      $("adminCoupons").innerHTML = `
+        <p class="muted">
+          Não foi possível carregar os cupons.
+          Confira se executou o SQL.
+        </p>
+      `;
 
       console.error("Erro ao carregar cupons:", error);
       return;
     }
 
     coupons = data || [];
+
+    // Carrega as categorias vinculadas aos cupons.
+    const { data: links, error: linksError } = await sb
+      .from("coupon_categories")
+      .select("coupon_id, category");
+
+    if (linksError) {
+      $("adminCoupons").innerHTML = `
+        <p class="muted">
+          Cupons carregados, mas não foi possível carregar as categorias.
+          Confira a tabela coupon_categories e suas permissões.
+        </p>
+        <p class="muted">${esc(linksError.message)}</p>
+      `;
+
+      console.error("Erro ao carregar categorias:", linksError);
+      return;
+    }
+
+    couponCategoryMap = new Map();
+
+    (links || []).forEach(link => {
+      const couponId = String(link.coupon_id);
+
+      if (!couponCategoryMap.has(couponId)) {
+        couponCategoryMap.set(couponId, []);
+      }
+
+      couponCategoryMap.get(couponId).push(link.category);
+    });
+
     renderCoupons();
   }
+
+
+  // =====================================================
+  // 9. CUPONS - EXIBIR NA LISTA
+  // =====================================================
 
   function renderCoupons() {
     $("adminCoupons").innerHTML = coupons.length
@@ -429,19 +576,34 @@
               ? "Expirado"
               : "Ativo";
 
+          const selectedCategories =
+            couponCategoryMap.get(String(coupon.id)) || [];
+
+          const categoryRule = coupon.apply_to_all !== false
+            ? "Todas as categorias"
+            : selectedCategories.length
+              ? selectedCategories.join(", ")
+              : "Nenhuma categoria selecionada";
+
           return `
             <div class="admin-product">
               <div>
                 <b>${esc(coupon.code)}</b>
+
                 <small>
                   Influenciador: ${esc(coupon.influencer_name)}
                   · Desconto: ${discount}
                   · Comissão: ${Number(coupon.commission_percent)}%
                 </small>
+
                 <small>
                   Pedido mínimo: ${money(coupon.min_order)}
                   · ${usage}
                   · ${status}
+                </small>
+
+                <small>
+                  Categorias permitidas: ${esc(categoryRule)}
                 </small>
               </div>
 
@@ -485,6 +647,11 @@
       });
   }
 
+
+  // =====================================================
+  // 10. CUPONS - EDITAR
+  // =====================================================
+
   function editCoupon(id) {
     const coupon = coupons.find(item =>
       String(item.id) === String(id)
@@ -504,6 +671,12 @@
     $("cExpiresAt").value = localDateTime(coupon.expires_at);
     $("cActive").checked = coupon.active;
 
+    $("cApplyToAll").checked = coupon.apply_to_all !== false;
+
+    renderCouponCategoryOptions(
+      couponCategoryMap.get(String(coupon.id)) || []
+    );
+
     $("couponFormTitle").textContent = "Editar cupom";
 
     activateTab("coupons");
@@ -514,20 +687,35 @@
     });
   }
 
+
+  // =====================================================
+  // 11. CUPONS - LIMPAR FORMULÁRIO
+  // =====================================================
+
   function clearCouponForm() {
     $("couponForm").reset();
 
     $("couponId").value = "";
+
     $("cDiscountType").value = "percentage";
     $("cDiscountValue").value = 10;
     $("cCommission").value = 20;
     $("cMinOrder").value = 30;
+
     $("cActive").checked = true;
+    $("cApplyToAll").checked = true;
+
+    renderCouponCategoryOptions();
 
     $("couponFormTitle").textContent = "Criar cupom";
   }
 
   $("clearCouponForm").onclick = clearCouponForm;
+
+
+  // =====================================================
+  // 12. CUPONS - SALVAR E ATUALIZAR
+  // =====================================================
 
   $("couponForm").onsubmit = async event => {
     event.preventDefault();
@@ -550,9 +738,19 @@
       : Number($("cUsageLimit").value);
 
     const expiresInput = $("cExpiresAt").value;
-    const expiresAt = expiresInput
-      ? new Date(expiresInput).toISOString()
-      : null;
+
+    const applyToAll = $("cApplyToAll").checked;
+
+    // Categorias marcadas no formulário.
+    const selectedCategories = [
+      ...document.querySelectorAll(
+        "#couponCategoriesList .coupon-category-option:checked"
+      )
+    ].map(input => input.value.trim());
+
+    // -----------------------------
+    // Validações do cupom
+    // -----------------------------
 
     if (!code || !influencer) {
       msg("Informe o código e o nome do influenciador.");
@@ -561,6 +759,22 @@
 
     if (!Number.isFinite(discountValue) || discountValue <= 0) {
       msg("Informe um desconto válido.");
+      return;
+    }
+
+    if (
+      discountType !== "percentage" &&
+      discountType !== "fixed"
+    ) {
+      msg("Tipo de desconto inválido.");
+      return;
+    }
+
+    if (
+      discountType === "percentage" &&
+      discountValue > 100
+    ) {
+      msg("O desconto percentual não pode ultrapassar 100%.");
       return;
     }
 
@@ -594,10 +808,29 @@
       return;
     }
 
-    if (expiresInput && Number.isNaN(new Date(expiresInput).getTime())) {
-      msg("A data de validade é inválida.");
+    // Valida a data antes de convertê-la.
+    let expiresAt = null;
+
+    if (expiresInput) {
+      const date = new Date(expiresInput);
+
+      if (Number.isNaN(date.getTime())) {
+        msg("A data de validade é inválida.");
+        return;
+      }
+
+      expiresAt = date.toISOString();
+    }
+
+    // Exige pelo menos uma categoria.
+    if (!applyToAll && selectedCategories.length === 0) {
+      msg("Selecione pelo menos uma categoria para este cupom.");
       return;
     }
+
+    // -----------------------------
+    // Dados principais do cupom
+    // -----------------------------
 
     const row = {
       code,
@@ -609,15 +842,21 @@
       max_discount: maxDiscount,
       usage_limit: usageLimit,
       expires_at: expiresAt,
-      active: $("cActive").checked
+      active: $("cActive").checked,
+      apply_to_all: applyToAll
     };
 
     const id = $("couponId").value;
+
     const button = $("couponForm").querySelector('[type="submit"]');
 
     button.disabled = true;
 
     try {
+      // -----------------------------
+      // Salva ou atualiza o cupom
+      // -----------------------------
+
       const result = id
         ? await sb.from("coupons")
             .update(row)
@@ -635,16 +874,70 @@
         } else {
           msg("Erro ao salvar cupom: " + result.error.message);
         }
+
         return;
       }
 
-      if (id && !result.data) {
-        msg("Nenhum cupom foi atualizado. Verifique as permissões.");
+      if (!result.data) {
+        msg("Nenhum cupom foi salvo ou atualizado. Verifique as permissões.");
         return;
       }
+
+      const savedCoupon = result.data;
+      const couponId = savedCoupon.id;
+
+      // -----------------------------
+      // Remove categorias anteriores
+      // -----------------------------
+
+      const { error: deleteCategoriesError } = await sb
+        .from("coupon_categories")
+        .delete()
+        .eq("coupon_id", couponId);
+
+      if (deleteCategoriesError) {
+        msg(
+          "O cupom foi salvo, mas não foi possível atualizar as categorias: " +
+          deleteCategoriesError.message
+        );
+
+        await loadCoupons();
+        return;
+      }
+
+      // -----------------------------
+      // Grava novas categorias
+      // -----------------------------
+
+      if (!applyToAll) {
+        const links = selectedCategories.map(category => ({
+          coupon_id: couponId,
+          category
+        }));
+
+        const { error: insertCategoriesError } = await sb
+          .from("coupon_categories")
+          .insert(links);
+
+        if (insertCategoriesError) {
+          msg(
+            "O cupom foi salvo, mas houve erro ao vincular as categorias: " +
+            insertCategoriesError.message
+          );
+
+          await loadCoupons();
+          return;
+        }
+      }
+
+      // -----------------------------
+      // Finalização
+      // -----------------------------
 
       clearCouponForm();
+
       await loadCoupons();
+
       msg("Cupom salvo com sucesso!");
 
     } catch (error) {
@@ -653,6 +946,11 @@
       button.disabled = false;
     }
   };
+
+
+  // =====================================================
+  // 13. CUPONS - ATIVAR E DESATIVAR
+  // =====================================================
 
   async function toggleCoupon(id) {
     const coupon = coupons.find(item =>
@@ -678,8 +976,14 @@
     }
 
     await loadCoupons();
+
     msg(`Cupom ${coupon.active ? "desativado" : "ativado"} com sucesso!`);
   }
+
+
+  // =====================================================
+  // 14. CUPONS - EXCLUIR
+  // =====================================================
 
   async function deleteCoupon(id) {
     const coupon = coupons.find(item =>
@@ -709,12 +1013,14 @@
     }
 
     await loadCoupons();
+
     msg("Cupom excluído com sucesso!");
   }
 
-  // =========================
-  // PEDIDOS
-  // =========================
+
+  // =====================================================
+  // 15. PEDIDOS - CARREGAR
+  // =====================================================
 
   async function loadOrders() {
     if (!sb) return;
@@ -737,12 +1043,19 @@
         </p>
         <p class="muted">${esc(error.message)}</p>
       `;
+
       return;
     }
 
     orders = data || [];
+
     renderOrders();
   }
+
+
+  // =====================================================
+  // 16. PEDIDOS - EXIBIR
+  // =====================================================
 
   function renderOrders() {
     const statusFilter = $("orderStatusFilter").value;
@@ -770,6 +1083,7 @@
           Nenhum pedido encontrado com esses filtros.
         </p>
       `;
+
       return;
     }
 
@@ -785,10 +1099,13 @@
                 ${Number(item.quantity) || 0}x
                 ${esc(item.name)}
               </span>
-              <b>${money(
-                (Number(item.price) || 0) *
-                (Number(item.quantity) || 0)
-              )}</b>
+
+              <b>
+                ${money(
+                  (Number(item.price) || 0) *
+                  (Number(item.quantity) || 0)
+                )}
+              </b>
             </div>
           `).join("")
         : '<p class="muted">Itens não disponíveis.</p>';
@@ -848,10 +1165,13 @@
 
             ${Number(order.discount) > 0 ? `
               <p>
-                <span>Desconto ${order.coupon_code
-                  ? `(${esc(order.coupon_code)})`
-                  : ""
-                }</span>
+                <span>
+                  Desconto ${order.coupon_code
+                    ? `(${esc(order.coupon_code)})`
+                    : ""
+                  }
+                </span>
+
                 <b>- ${money(order.discount)}</b>
               </p>
             ` : ""}
@@ -877,6 +1197,7 @@
           <div class="admin-order-change">
             <label>
               Alterar status do pedido
+
               <select
                 class="order-status-select"
                 data-order-status="${esc(order.id)}"
@@ -902,6 +1223,11 @@
         });
       });
   }
+
+
+  // =====================================================
+  // 17. PEDIDOS - ATUALIZAR STATUS
+  // =====================================================
 
   async function updateOrderStatus(id, newStatus, select) {
     if (!sb) return;
@@ -937,29 +1263,32 @@
       console.error("Erro ao atualizar pedido:", error);
 
       msg("Não foi possível atualizar o pedido: " + error.message);
+
       await loadOrders();
       return;
     }
 
     if (!data) {
       msg("Nenhum pedido foi atualizado. Verifique as permissões.");
+
       await loadOrders();
       return;
     }
 
     await loadOrders();
+
     msg(`Pedido #${order.order_number} atualizado para "${newStatus}".`);
   }
 
   $("refreshOrders").onclick = loadOrders;
 
   $("orderStatusFilter").addEventListener("change", renderOrders);
-
   $("orderTypeFilter").addEventListener("change", renderOrders);
 
-  // =========================
-  // LOGIN E LOGOUT
-  // =========================
+
+  // =====================================================
+  // 18. LOGIN
+  // =====================================================
 
   $("loginForm").onsubmit = async event => {
     event.preventDefault();
@@ -981,6 +1310,11 @@
     }
   };
 
+
+  // =====================================================
+  // 19. LOGOUT
+  // =====================================================
+
   $("logout").onclick = async () => {
     if (!sb) return;
 
@@ -995,9 +1329,10 @@
     $("loginPanel").hidden = false;
   };
 
-  // =========================
-  // INICIAR
-  // =========================
+
+  // =====================================================
+  // 20. INICIALIZAÇÃO
+  // =====================================================
 
   session();
 

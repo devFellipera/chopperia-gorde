@@ -1,10 +1,14 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
+  <!-- =====================================================
+      1. CONFIGURAÇÕES DA PÁGINA
+  ====================================================== -->
+
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111111">
+
   <link rel="icon" href="assets/produtos/logo-gorde.jpg">
 
   <title>Admin | Chopperia Gorde</title>
@@ -12,6 +16,10 @@
 </head>
 
 <body class="admin-body">
+
+  <!-- =====================================================
+      2. CABEÇALHO
+  ====================================================== -->
 
   <header class="topbar">
     <a class="brand" href="index.html">
@@ -27,14 +35,23 @@
     </a>
   </header>
 
+
+  <!-- =====================================================
+      3. CONTEÚDO PRINCIPAL
+  ====================================================== -->
+
   <main class="admin-container">
 
-    <!-- LOGIN -->
+    <!-- =====================================================
+        4. LOGIN
+    ====================================================== -->
+
     <section id="loginPanel" class="admin-panel narrow">
       <span class="eyebrow">ACESSO RESTRITO</span>
       <h1>Entrar no painel</h1>
 
       <form id="loginForm">
+
         <label>
           E-mail
           <input
@@ -60,6 +77,7 @@
         <button class="primary full" type="submit">
           ENTRAR
         </button>
+
       </form>
 
       <p class="muted">
@@ -67,7 +85,11 @@
       </p>
     </section>
 
-    <!-- PAINEL ADMINISTRATIVO -->
+
+    <!-- =====================================================
+      5. PAINEL ADMINISTRATIVO
+    ====================================================== -->
+
     <section id="dashboard" hidden>
 
       <div class="section-heading">
@@ -81,7 +103,11 @@
         </button>
       </div>
 
-      <!-- ABAS -->
+
+      <!-- =====================================================
+          6. NAVEGAÇÃO ENTRE ABAS
+      ====================================================== -->
+
       <nav class="admin-tabs">
 
         <button
@@ -110,12 +136,17 @@
 
       </nav>
 
-      <!-- =========================
-           ABA PRODUTOS
-      ========================== -->
+
+      <!-- =====================================================
+          7. ABA PRODUTOS
+      ====================================================== -->
+
       <div id="productsSection" class="admin-grid">
 
+        <!-- FORMULÁRIO DE PRODUTOS -->
+
         <form id="productForm" class="admin-panel">
+
           <h2 id="formTitle">Adicionar produto</h2>
 
           <input id="productId" type="hidden">
@@ -175,6 +206,7 @@
           </label>
 
           <div class="form-actions">
+
             <button class="primary" type="submit">
               SALVAR PRODUTO
             </button>
@@ -186,14 +218,20 @@
             >
               LIMPAR
             </button>
+
           </div>
         </form>
 
+
+        <!-- LISTA DE PRODUTOS -->
+
         <section class="admin-panel products-panel">
+
           <h2>Produtos cadastrados</h2>
 
           <label class="category-filter">
             Filtrar produtos por categoria
+
             <select id="categoryFilter">
               <option value="all">Todas as categorias</option>
             </select>
@@ -202,22 +240,32 @@
           <div id="adminProducts">
             <p class="muted">Carregando produtos...</p>
           </div>
+
         </section>
 
       </div>
 
-      <!-- =========================
-           ABA CUPONS
-      ========================== -->
+
+      <!-- =====================================================
+          8. ABA CUPONS
+      ====================================================== -->
+
       <section id="couponsSection" class="admin-grid" hidden>
 
+        <!-- FORMULÁRIO DE CUPONS -->
+
         <form id="couponForm" class="admin-panel">
+
           <h2 id="couponFormTitle">Criar cupom</h2>
 
           <input id="couponId" type="hidden">
 
+
+          <!-- DADOS DO CUPOM -->
+
           <label>
             Código do cupom
+
             <input
               id="cCode"
               type="text"
@@ -229,6 +277,7 @@
 
           <label>
             Nome do influenciador
+
             <input
               id="cInfluencer"
               type="text"
@@ -239,6 +288,7 @@
 
           <label>
             Tipo de desconto
+
             <select id="cDiscountType">
               <option value="percentage">Porcentagem (%)</option>
               <option value="fixed">Valor fixo (R$)</option>
@@ -247,6 +297,7 @@
 
           <label>
             Desconto
+
             <input
               id="cDiscountValue"
               type="number"
@@ -259,6 +310,7 @@
 
           <label>
             Comissão do influenciador (%)
+
             <input
               id="cCommission"
               type="number"
@@ -272,6 +324,7 @@
 
           <label>
             Pedido mínimo (R$)
+
             <input
               id="cMinOrder"
               type="number"
@@ -284,6 +337,7 @@
 
           <label>
             Desconto máximo (R$) — opcional
+
             <input
               id="cMaxDiscount"
               type="number"
@@ -295,6 +349,7 @@
 
           <label>
             Limite de utilizações — opcional
+
             <input
               id="cUsageLimit"
               type="number"
@@ -306,6 +361,7 @@
 
           <label>
             Validade — opcional
+
             <input id="cExpiresAt" type="datetime-local">
           </label>
 
@@ -314,7 +370,51 @@
             Cupom ativo
           </label>
 
+
+          <!-- =====================================================
+              9. REGRA DE APLICAÇÃO POR CATEGORIA
+          ====================================================== -->
+
+          <div class="coupon-product-rule">
+
+            <h3>Onde o cupom poderá ser utilizado?</h3>
+
+            <!-- MARCADO = TODAS AS CATEGORIAS -->
+
+            <label class="check-label">
+              <input
+                id="cApplyToAll"
+                type="checkbox"
+                checked
+              >
+              Aplicar a todas as categorias
+            </label>
+
+
+            <!-- DESMARCADO = ESCOLHER CATEGORIAS -->
+
+            <div id="couponCategoryPicker" hidden>
+
+              <p class="muted">
+                Selecione as categorias nas quais este cupom
+                poderá ser utilizado:
+              </p>
+
+              <!-- AS CATEGORIAS SERÃO CARREGADAS PELO ADMIN.JS -->
+
+              <div id="couponCategoriesList"></div>
+
+            </div>
+
+          </div>
+
+
+          <!-- =====================================================
+              10. BOTÕES DO FORMULÁRIO DE CUPONS
+          ====================================================== -->
+
           <div class="form-actions">
+
             <button class="primary" type="submit">
               SALVAR CUPOM
             </button>
@@ -326,25 +426,37 @@
             >
               LIMPAR
             </button>
+
           </div>
+
         </form>
 
+
+        <!-- =====================================================
+            11. LISTA DE CUPONS CADASTRADOS
+        ====================================================== -->
+
         <section class="admin-panel products-panel">
+
           <h2>Cupons cadastrados</h2>
 
           <div id="adminCoupons">
             <p class="muted">Carregando cupons...</p>
           </div>
+
         </section>
 
       </section>
 
-      <!-- =========================
-           ABA PEDIDOS
-      ========================== -->
+
+      <!-- =====================================================
+          12. ABA PEDIDOS
+      ====================================================== -->
+
       <section id="ordersSection" class="admin-panel" hidden>
 
         <div class="section-heading">
+
           <div>
             <span class="eyebrow">DELIVERY GORDE</span>
             <h2>Gerenciar pedidos</h2>
@@ -357,13 +469,17 @@
           >
             ATUALIZAR
           </button>
+
         </div>
 
-        <!-- FILTROS -->
+
+        <!-- FILTROS DOS PEDIDOS -->
+
         <div class="admin-grid">
 
           <label>
             Filtrar por status
+
             <select id="orderStatusFilter">
               <option value="all">Todos os status</option>
               <option value="Novo">Novo</option>
@@ -376,6 +492,7 @@
 
           <label>
             Tipo de pedido
+
             <select id="orderTypeFilter">
               <option value="all">Todos os pedidos</option>
               <option value="normal">Pedidos normais</option>
@@ -385,7 +502,9 @@
 
         </div>
 
-        <!-- LISTA -->
+
+        <!-- LISTA DE PEDIDOS -->
+
         <div id="adminOrders">
           <p class="muted">Carregando pedidos...</p>
         </div>
@@ -396,9 +515,15 @@
 
   </main>
 
-  <!-- BIBLIOTECAS E SCRIPTS -->
+
+  <!-- =====================================================
+      13. BIBLIOTECAS E ARQUIVOS JAVASCRIPT
+  ====================================================== -->
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <script src="config.js"></script>
+
   <script src="admin.js"></script>
 
 </body>

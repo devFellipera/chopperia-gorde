@@ -1,4 +1,3 @@
-
 (() => {
   "use strict";
 
@@ -61,6 +60,15 @@
         sum + Number(item.price) * item.quantity,
       0
     );
+  }
+
+  // Dados enviados para validate_coupon.
+  // A função SQL espera product_id e quantity.
+  function getCouponItems() {
+    return cart.map(item => ({
+      product_id: Number(item.id),
+      quantity: Number(item.quantity)
+    }));
   }
 
   function showCouponMessage(message, type = "") {
@@ -230,13 +238,21 @@
       return false;
     }
 
-    const subtotal = Number(getSubtotal());
+    const couponItems = getCouponItems();
 
-    if (!Number.isFinite(subtotal) || subtotal <= 0) {
+    if (
+      !couponItems.length ||
+      couponItems.some(item =>
+        !Number.isInteger(item.product_id) ||
+        item.product_id <= 0 ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity <= 0
+      )
+    ) {
       appliedCoupon = null;
 
       showCouponMessage(
-        "Subtotal inválido.",
+        "Não foi possível identificar os produtos do carrinho.",
         "error"
       );
 
@@ -261,7 +277,7 @@
         "validate_coupon",
         {
           p_code: normalizedCode,
-          p_subtotal: subtotal
+          p_items: couponItems
         }
       );
 
@@ -322,7 +338,10 @@
 
       appliedCoupon = {
         code: normalizedCode,
-        discount: Math.min(discount, subtotal)
+        discount: Math.min(
+          discount,
+          getSubtotal()
+        )
       };
 
       savedCouponCode = normalizedCode;
@@ -828,11 +847,14 @@
       subtotal
     );
 
-    const total = Math.max(0, subtotal - discount + fee);
+    const total = Math.max(
+      0,
+      subtotal - discount + fee
+    );
 
     // Produtos salvos como cópia dos dados do momento da compra
     const orderItems = cart.map(item => ({
-      product_id: item.id || null,
+      product_id: Number(item.id),
       name: item.name,
       price: Number(item.price),
       quantity: Number(item.quantity)

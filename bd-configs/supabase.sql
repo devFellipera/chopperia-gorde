@@ -267,3 +267,414 @@ USING (
 -- Cole aqui as definições SQL originais dessas funções,
 -- além das tabelas de pedidos e relacionamentos de cupons.
 -- Não recrie essas estruturas sem conferir o banco atual.
+------------------------------------------------------------------------
+
+-- =========================================================
+-- 1. VALIDAR CUPOM COM PREÇOS E PRODUTOS DO BANCO
+-- =========================================================
+
+CREATE OR REPLACE FUNCTION public.validate_coupon(
+    p_code text,
+    p_items jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+    v_coupon public.coupons%ROWTYPE;
+    v_item record;
+    v_product public.products%ROWTYPE;
+    v_order_subtotal numeric := 0;
+    v_eligible_subtotal numeric := 0;
+    v_discount numeric := 0;
+    v_has_eligible boolean := false;
+BEGIN
+    IF COALESCE(TRIM(p_code), '') = '' THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Digite um código de cupom.'
+        );
+    END IF;
+
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Carrinho inválido.'
+        );
+    END IF;
+
+    IF jsonb_array_length(p_items) = 0 THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Carrinho vazio.'
+        );
+    END IF;
+
+    SELECT *
+    INTO v_coupon
+    FROM public.coupons
+    WHERE UPPER(code) = UPPER(TRIM(p_code))
+    LIMIT 1;
+
+    IF NOT FOUND OR NOT v_coupon.active THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Cupom inválido ou inativo.'
+        );
+    END IF;
+
+    IF v_coupon.expires_at IS NOT NULL
+       AND v_coupon.expires_at < now() THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Este cupom está expirado.'
+        );
+    END IF;
+
+    IF v_coupon.usage_limit IS NOT NULL
+       AND COALESCE(v_coupon.usage_count, 0) >= v_coupon.usage_limit THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Limite de utilizações atingido.'
+        );
+    END IF;
+
+    FOR v_item IN
+        SELECT *
+        FROM jsonb_to_recordset(p_items)
+        AS x(product_id bigint, quantity integer)
+    LOOP
+        IF v_item.product_id IS NULL
+           OR v_item.quantity IS NULL
+           OR v_item.quantity < 1 THEN
+            RETURN jsonb_build_object(
+                'valid', false,
+                'message', 'Itens do carrinho inválidos.'
+            );
+        END IF;
+
+        SELECT *
+        INTO v_product
+        FROM public.products
+        WHERE id = v_item.product_id
+          AND available = true;
+
+        IF NOT FOUND THEN
+            RETURN jsonb_build_object(
+                'valid', false,
+                'message', 'Um produto está indisponível.'
+            );
+        END IF;
+
+        v_order_subtotal :=
+            v_order_subtotal + (v_product.price * v_item.quantity);
+
+        IF v_coupon.apply_to_all
+           OR EXISTS (
+                SELECT 1
+                FROM public.coupon_products cp
+                WHERE cp.coupon_id = v_coupon.id
+                  AND cp.product_id = v_product.id
+           )
+           OR EXISTS (
+                SELECT 1
+                FROM public.coupon_categories cc
+                WHERE cc.coupon_id = v_coupon.id
+                  AND LOWER(TRIM(cc.category)) =
+                      LOWER(TRIM(v_product.category))
+           )
+        THEN
+            v_eligible_subtotal :=
+                v_eligible_subtotal + (v_product.price * v_item.quantity);
+
+            v_has_eligible := true;
+        END IF;
+    END LOOP;
+
+    IF NOT v_has_eligible OR v_eligible_subtotal <= 0 THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Cupom não válido para os produtos do carrinho.'
+        );
+    END IF;
+
+    IF v_order_subtotal < COALESCE(v_coupon.min_order, 0) THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'O pedido não atingiu o valor mínimo do cupom.'
+        );
+    END IF;
+
+    IF v_coupon.discount_type = 'percentage' THEN
+        v_discount :=
+            v_eligible_subtotal * (v_coupon.discount_value / 100);
+    ELSE
+        v_discount := v_coupon.discount_value;
+    END IF;
+
+    IF v_coupon.max_discount IS NOT NULL THEN
+        v_discount := LEAST(v_discount, v_coupon.max_discount);
+    END IF;
+
+    v_discount := LEAST(v_discount, v_eligible_subtotal);
+    v_discount := GREATEST(v_discount, 0);
+
+    IF v_discount <= 0 THEN
+        RETURN jsonb_build_object(
+            'valid', false,
+            'message', 'Este cupom não gerou desconto.'
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'valid', true,
+        'code', v_coupon.code,
+        'discount_type', v_coupon.discount_type,
+        'discount_value', v_coupon.discount_value,
+        'discount', ROUND(v_discount, 2),
+        'eligible_subtotal', ROUND(v_eligible_subtotal, 2),
+        'message', 'Cupom aplicado aos produtos participantes!'
+    );
+END;
+$function$;
+
+
+-- =========================================================
+-- 2. CRIAR PEDIDO COM VALIDAÇÃO NO SERVIDOR
+-- =========================================================
+
+CREATE OR REPLACE FUNCTION public.create_delivery_order(
+    p_customer_name text,
+    p_customer_address text,
+    p_payment_method text,
+    p_items jsonb,
+    p_subtotal numeric,
+    p_discount numeric,
+    p_delivery_fee numeric,
+    p_total numeric,
+    p_coupon_code text DEFAULT NULL,
+    p_notes text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+    v_month_key text;
+    v_order_number integer;
+    v_order_id uuid;
+
+    v_item record;
+    v_product public.products%ROWTYPE;
+
+    v_items jsonb := '[]'::jsonb;
+
+    v_subtotal numeric := 0;
+    v_discount numeric := 0;
+    v_delivery_fee numeric := 5.00;
+    v_total numeric := 0;
+
+    v_coupon_code text;
+    v_coupon_id uuid;
+    v_coupon_result jsonb;
+    v_rows_updated integer;
+BEGIN
+    -- Validar informações obrigatórias
+    IF TRIM(COALESCE(p_customer_name, '')) = ''
+       OR TRIM(COALESCE(p_customer_address, '')) = ''
+       OR TRIM(COALESCE(p_payment_method, '')) = '' THEN
+        RAISE EXCEPTION 'Preencha os dados obrigatórios do pedido.';
+    END IF;
+
+    -- Validar carrinho
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
+        RAISE EXCEPTION 'Carrinho inválido.';
+    END IF;
+
+    IF jsonb_array_length(p_items) = 0 THEN
+        RAISE EXCEPTION 'O pedido precisa conter produtos.';
+    END IF;
+
+    -- Ignorar os valores monetários enviados pelo navegador.
+    -- Buscar preços e nomes diretamente no banco.
+
+    FOR v_item IN
+        SELECT *
+        FROM jsonb_to_recordset(p_items)
+        AS x(product_id bigint, quantity integer)
+    LOOP
+        IF v_item.product_id IS NULL
+           OR v_item.quantity IS NULL
+           OR v_item.quantity < 1 THEN
+            RAISE EXCEPTION 'Produto ou quantidade inválida.';
+        END IF;
+
+        SELECT *
+        INTO v_product
+        FROM public.products
+        WHERE id = v_item.product_id
+          AND available = true
+        FOR SHARE;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Um produto está indisponível.';
+        END IF;
+
+        v_subtotal :=
+            v_subtotal + (v_product.price * v_item.quantity);
+
+        v_items := v_items || jsonb_build_array(
+            jsonb_build_object(
+                'name', v_product.name,
+                'price', v_product.price,
+                'quantity', v_item.quantity,
+                'product_id', v_product.id
+            )
+        );
+    END LOOP;
+
+    v_subtotal := ROUND(v_subtotal, 2);
+
+    -- Normalizar código do cupom
+    v_coupon_code :=
+        NULLIF(UPPER(TRIM(COALESCE(p_coupon_code, ''))), '');
+
+    -- Se houver cupom, bloquear sua linha para evitar
+    -- ultrapassar o limite em compras simultâneas.
+    IF v_coupon_code IS NOT NULL THEN
+
+        SELECT id
+        INTO v_coupon_id
+        FROM public.coupons
+        WHERE UPPER(code) = v_coupon_code
+        LIMIT 1
+        FOR UPDATE;
+
+        v_coupon_result :=
+            public.validate_coupon(v_coupon_code, p_items);
+
+        IF COALESCE((v_coupon_result->>'valid')::boolean, false) IS NOT TRUE THEN
+            RAISE EXCEPTION '%',
+                COALESCE(
+                    v_coupon_result->>'message',
+                    'Cupom inválido.'
+                );
+        END IF;
+
+        v_discount :=
+            COALESCE((v_coupon_result->>'discount')::numeric, 0);
+
+        -- Incrementar uso somente após validação.
+        UPDATE public.coupons
+        SET usage_count = COALESCE(usage_count, 0) + 1
+        WHERE id = v_coupon_id
+          AND active = true
+          AND (
+              usage_limit IS NULL
+              OR COALESCE(usage_count, 0) < usage_limit
+          );
+
+        GET DIAGNOSTICS v_rows_updated = ROW_COUNT;
+
+        IF v_rows_updated <> 1 THEN
+            RAISE EXCEPTION 'Limite de utilizações do cupom atingido.';
+        END IF;
+
+    END IF;
+
+    -- Calcular total exclusivamente no servidor
+    v_discount := ROUND(v_discount, 2);
+
+    v_total :=
+        GREATEST(v_subtotal - v_discount, 0)
+        + v_delivery_fee;
+
+    v_total := ROUND(v_total, 2);
+
+    -- Mês pelo horário de São Paulo
+    v_month_key := TO_CHAR(
+        now() AT TIME ZONE 'America/Sao_Paulo',
+        'YYYY-MM'
+    );
+
+    -- Numeração mensal atômica
+    INSERT INTO public.order_counters (
+        month_key,
+        last_number
+    )
+    VALUES (
+        v_month_key,
+        1
+    )
+    ON CONFLICT (month_key)
+    DO UPDATE SET
+        last_number = public.order_counters.last_number + 1
+    RETURNING last_number INTO v_order_number;
+
+    -- Registrar pedido com valores calculados pelo banco
+    INSERT INTO public.orders (
+        order_number,
+        month_key,
+        customer_name,
+        customer_address,
+        payment_method,
+        items,
+        subtotal,
+        discount,
+        delivery_fee,
+        total,
+        coupon_code,
+        notes
+    )
+    VALUES (
+        v_order_number,
+        v_month_key,
+        TRIM(p_customer_name),
+        TRIM(p_customer_address),
+        TRIM(p_payment_method),
+        v_items,
+        v_subtotal,
+        v_discount,
+        v_delivery_fee,
+        v_total,
+        v_coupon_code,
+        NULLIF(TRIM(COALESCE(p_notes, '')), '')
+    )
+    RETURNING id INTO v_order_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'id', v_order_id,
+        'order_number', v_order_number,
+        'month_key', v_month_key,
+        'subtotal', v_subtotal,
+        'discount', v_discount,
+        'delivery_fee', v_delivery_fee,
+        'total', v_total
+    );
+END;
+$function$;
+
+
+-- =========================================================
+-- 3. PERMISSÕES DAS FUNÇÕES
+-- =========================================================
+
+REVOKE ALL ON FUNCTION public.validate_coupon(text, jsonb)
+FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.validate_coupon(text, jsonb)
+TO anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.create_delivery_order(
+    text, text, text, jsonb, numeric, numeric, numeric, numeric, text, text
+)
+FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.create_delivery_order(
+    text, text, text, jsonb, numeric, numeric, numeric, numeric, text, text
+)
+TO anon, authenticated;

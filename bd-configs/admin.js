@@ -35,10 +35,14 @@
 
   let selectedCategory = "all";
 
-  // Guarda as categorias vinculadas a cada cupom.
-  // Chave: ID do cupom.
-  // Valor: lista de categorias.
   let couponCategoryMap = new Map();
+
+  // Configuração das fotos dos produtos.
+  const PRODUCT_IMAGE_BUCKET = "gorde-produtos";
+  const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+  let selectedImageFile = null;
+  let previewObjectUrl = null;
 
   const ORDER_STATUSES = [
     "Novo",
@@ -111,10 +115,228 @@
 
 
   // =====================================================
-  // 4. SESSÃO E PAINEL ADMINISTRATIVO
+  // 3.1. FOTOS DOS PRODUTOS
   // =====================================================
 
+  function clearImagePreview() {
+    if (previewObjectUrl) {
+      URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = null;
+    }
+
+    const preview = $("pImagePreview");
+    const image = $("pImagePreviewImg");
+
+    if (preview) preview.hidden = true;
+    if (image) image.src = "";
+  }
+
+  function showImagePreview(url) {
+    const preview = $("pImagePreview");
+    const image = $("pImagePreviewImg");
+
+    if (!preview || !image || !url) {
+      clearImagePreview();
+      return;
+    }
+
+    image.src = url;
+    preview.hidden = false;
+  }
+
+  function handleImageSelection(event) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif"
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      msg("Formato inválido. Utilize JPG, PNG, WEBP ou GIF.");
+      event.target.value = "";
+      selectedImageFile = null;
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_SIZE) {
+      msg("A imagem deve ter no máximo 5 MB.");
+      event.target.value = "";
+      selectedImageFile = null;
+      return;
+    }
+
+    selectedImageFile = file;
+
+    // A foto escolhida do dispositivo terá prioridade sobre a URL.
+    if ($("pImage")) {
+      $("pImage").value = "";
+    }
+
+    clearImagePreview();
+
+    previewObjectUrl = URL.createObjectURL(file);
+    showImagePreview(previewObjectUrl);
+  }
+
+  async function uploadProductImage(file) {
+    if (!sb) {
+      throw new Error("Supabase não conectado.");
+    }
+
+    const extensions = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+      "image/gif": "gif"
+    };
+
+    const extension = extensions[file.type];
+
+    if (!extension) {
+      throw new Error("Formato de imagem não permitido.");
+    }
+
+    // Nome único para evitar substituir fotos de outros produtos.
+    const uniqueId = typeof crypto !== "undefined" &&
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const fileName = `${Date.now()}-${uniqueId}.${extension}`;
+
+    const { error } = await sb.storage
+      .from(PRODUCT_IMAGE_BUCKET)
+      .upload(fileName, file, {
+        cacheControl: "3600",
+        contentType: file.type,
+        upsert: false
+      });
+
+    if (error) {
+      throw new Error("Erro ao enviar foto: " + error.message);
+    }
+
+    const { data } = sb.storage
+      .from(PRODUCT_IMAGE_BUCKET)
+      .getPublicUrl(fileName);
+
+    if (!data?.publicUrl) {
+      throw new Error("Não foi possível obter a URL da foto.");
+    }
+
+    return data.publicUrl;
+  }
+
+  // Eventos dos campos de imagem.
+  if ($("pImageFile")) {
+    $("pImageFile").addEventListener(
+      "change",
+      handleImageSelection
+    );
+  }
+
+  if ($("pImage")) {
+    $("pImage").addEventListener("input", () => {
+      selectedImageFile = null;
+
+      if ($("pImageFile")) {
+        $("pImageFile").value = "";
+      }
+
+      clearImagePreview();
+
+      const url = $("pImage").value.trim();
+
+      if (url) {
+        showImagePreview(url);
+      }
+    });
+  }
+
+
+    // =====================================================
+  // 4. SESSÃO E AUTORIZAÇÃO DO PAINEL ADMINISTRATIVO
+  // =====================================================
+
+  // Login válido não significa acesso administrativo.
+  // O usuário precisa existir em public.store_admins.
+  async function verifyAdminAccess() {
+    if (!sb) {
+      return {
+        authorized: false,
+        error: "Erro na configuração do Supabase. Confira o config.js."
+      };
+    }
+
+    const { data: userData, error: userError } =
+      await sb.auth.getUser();
+
+    if (userError) {
+      return {
+        authorized: false,
+        error: "Não foi possível verificar sua sessão: " +
+          userError.message
+      };
+    }
+
+    const user = userData?.user;
+
+    if (!user) {
+      return {
+        authorized: false,
+        error: "Faça login para acessar o painel."
+      };
+    }
+
+    const { data: adminRecord, error: adminError } = await sb
+      .from("store_admins")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (adminError) {
+      console.error(
+        "Erro ao verificar administrador:",
+        adminError
+      );
+
+      return {
+        authorized: false,
+        error:
+          "Não foi possível confirmar sua autorização. " +
+          "Verifique a tabela store_admins e suas políticas RLS. " +
+          adminError.message
+      };
+    }
+
+    if (!adminRecord) {
+      await sb.auth.signOut();
+
+      return {
+        authorized: false,
+        error:
+          "Acesso negado. Esta conta não está autorizada " +
+          "no painel administrativo."
+      };
+    }
+
+    return { authorized: true };
+  }
+
+  function showLoginPanel() {
+    $("dashboard").hidden = true;
+    $("loginPanel").hidden = false;
+  }
+
   async function session() {
+    // Sempre começa escondendo o painel.
+    showLoginPanel();
+
     if (!sb) {
       msg("Erro na configuração do Supabase. Confira o config.js.");
       return;
@@ -123,7 +345,7 @@
     const { data, error } = await sb.auth.getSession();
 
     if (error) {
-      msg(error.message);
+      msg("Erro ao verificar a sessão: " + error.message);
       return;
     }
 
@@ -133,6 +355,21 @@
   }
 
   async function show() {
+    // Nunca mostra o painel antes de verificar a autorização.
+    showLoginPanel();
+
+    const access = await verifyAdminAccess();
+
+    if (!access.authorized) {
+      showLoginPanel();
+
+      if (access.error) {
+        msg(access.error);
+      }
+
+      return false;
+    }
+
     $("loginPanel").hidden = true;
     $("dashboard").hidden = false;
 
@@ -145,8 +382,9 @@
     activateTab(
       localStorage.getItem("gorde_admin_tab") || "products"
     );
-  }
 
+    return true;
+  }
 
   // =====================================================
   // 5. NAVEGAÇÃO ENTRE ABAS
@@ -300,6 +538,9 @@
 
     if (!product) return;
 
+    clearImagePreview();
+    selectedImageFile = null;
+
     $("productId").value = product.id;
     $("pName").value = product.name || "";
     $("pCategory").value = product.category || "";
@@ -307,6 +548,14 @@
     $("pDescription").value = product.description || "";
     $("pImage").value = product.image_url || "";
     $("pAvailable").checked = product.available;
+
+    if ($("pImageFile")) {
+      $("pImageFile").value = "";
+    }
+
+    if (product.image_url) {
+      showImagePreview(product.image_url);
+    }
 
     $("formTitle").textContent = "Editar produto";
 
@@ -322,6 +571,14 @@
     $("productId").value = "";
     $("pAvailable").checked = true;
 
+    selectedImageFile = null;
+
+    if ($("pImageFile")) {
+      $("pImageFile").value = "";
+    }
+
+    clearImagePreview();
+
     $("formTitle").textContent = "Adicionar produto";
   }
 
@@ -331,6 +588,10 @@
     selectedCategory = event.target.value;
     renderFilteredProducts();
   });
+
+  // =====================================================
+  // SALVAR PRODUTO COM FOTO DO DISPOSITIVO OU URL
+  // =====================================================
 
   $("productForm").onsubmit = async event => {
     event.preventDefault();
@@ -358,10 +619,19 @@
 
     const id = $("productId").value;
     const button = $("productForm").querySelector('[type="submit"]');
+    const originalText = button.textContent;
 
     button.disabled = true;
 
     try {
+      // Se houver arquivo selecionado, envia primeiro ao Storage.
+      if (selectedImageFile) {
+        button.textContent = "ENVIANDO FOTO...";
+        row.image_url = await uploadProductImage(selectedImageFile);
+      }
+
+      button.textContent = "SALVANDO PRODUTO...";
+
       const result = id
         ? await sb.from("products")
             .update(row)
@@ -390,9 +660,11 @@
       msg("Produto salvo com sucesso!");
 
     } catch (error) {
+      console.error("Erro ao salvar produto:", error);
       msg("Erro: " + error.message);
     } finally {
       button.disabled = false;
+      button.textContent = originalText;
     }
   };
 
@@ -518,7 +790,6 @@
 
     coupons = data || [];
 
-    // Carrega as categorias vinculadas aos cupons.
     const { data: links, error: linksError } = await sb
       .from("coupon_categories")
       .select("coupon_id, category");
@@ -741,16 +1012,11 @@
 
     const applyToAll = $("cApplyToAll").checked;
 
-    // Categorias marcadas no formulário.
     const selectedCategories = [
       ...document.querySelectorAll(
         "#couponCategoriesList .coupon-category-option:checked"
       )
     ].map(input => input.value.trim());
-
-    // -----------------------------
-    // Validações do cupom
-    // -----------------------------
 
     if (!code || !influencer) {
       msg("Informe o código e o nome do influenciador.");
@@ -808,7 +1074,6 @@
       return;
     }
 
-    // Valida a data antes de convertê-la.
     let expiresAt = null;
 
     if (expiresInput) {
@@ -822,15 +1087,10 @@
       expiresAt = date.toISOString();
     }
 
-    // Exige pelo menos uma categoria.
     if (!applyToAll && selectedCategories.length === 0) {
       msg("Selecione pelo menos uma categoria para este cupom.");
       return;
     }
-
-    // -----------------------------
-    // Dados principais do cupom
-    // -----------------------------
 
     const row = {
       code,
@@ -853,10 +1113,6 @@
     button.disabled = true;
 
     try {
-      // -----------------------------
-      // Salva ou atualiza o cupom
-      // -----------------------------
-
       const result = id
         ? await sb.from("coupons")
             .update(row)
@@ -886,10 +1142,6 @@
       const savedCoupon = result.data;
       const couponId = savedCoupon.id;
 
-      // -----------------------------
-      // Remove categorias anteriores
-      // -----------------------------
-
       const { error: deleteCategoriesError } = await sb
         .from("coupon_categories")
         .delete()
@@ -904,10 +1156,6 @@
         await loadCoupons();
         return;
       }
-
-      // -----------------------------
-      // Grava novas categorias
-      // -----------------------------
 
       if (!applyToAll) {
         const links = selectedCategories.map(category => ({
@@ -929,10 +1177,6 @@
           return;
         }
       }
-
-      // -----------------------------
-      // Finalização
-      // -----------------------------
 
       clearCouponForm();
 
@@ -1286,7 +1530,7 @@
   $("orderTypeFilter").addEventListener("change", renderOrders);
 
 
-  // =====================================================
+    // =====================================================
   // 18. LOGIN
   // =====================================================
 
@@ -1298,20 +1542,47 @@
       return;
     }
 
-    const { error } = await sb.auth.signInWithPassword({
-      email: $("email").value.trim(),
-      password: $("password").value
-    });
+    const button = $("loginForm").querySelector(
+      '[type="submit"]'
+    );
 
-    if (error) {
-      msg("Erro no login: " + error.message);
-    } else {
+    const originalText = button?.textContent;
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "VERIFICANDO...";
+    }
+
+    try {
+      const { error } = await sb.auth.signInWithPassword({
+        email: $("email").value.trim(),
+        password: $("password").value
+      });
+
+      if (error) {
+        showLoginPanel();
+        msg("Erro no login: " + error.message);
+        return;
+      }
+
+      // A função show() verifica store_admins antes de liberar.
       await show();
+
+    } catch (error) {
+      console.error("Erro no login:", error);
+      showLoginPanel();
+      msg("Não foi possível realizar o login: " + error.message);
+
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
     }
   };
 
 
-  // =====================================================
+    // =====================================================
   // 19. LOGOUT
   // =====================================================
 
@@ -1325,14 +1596,15 @@
       return;
     }
 
-    $("dashboard").hidden = true;
-    $("loginPanel").hidden = false;
+    showLoginPanel();
   };
-
 
   // =====================================================
   // 20. INICIALIZAÇÃO
   // =====================================================
+
+  // O painel começa bloqueado até a verificação da sessão.
+  showLoginPanel();
 
   session();
 

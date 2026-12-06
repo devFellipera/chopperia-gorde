@@ -531,7 +531,7 @@
   }
 
   // ==========================================
-  // PRODUTOS
+  // PRODUTOS - LAYOUT ESTILO KEETA
   // ==========================================
 
   function renderProducts() {
@@ -546,7 +546,8 @@
 
       const matchesSearch =
         String(product.name).toLowerCase().includes(search) ||
-        String(product.category).toLowerCase().includes(search);
+        String(product.category).toLowerCase().includes(search) ||
+        String(product.description || "").toLowerCase().includes(search);
 
       return matchesCategory && matchesSearch;
     });
@@ -561,29 +562,40 @@
     $("products").innerHTML = filtered
       .map(product => `
         <article class="product-card">
-          ${
-            product.image_url
-              ? `<img src="${esc(product.image_url)}" alt="${esc(product.name)}" loading="lazy">`
-              : ""
-          }
+
+          <div class="product-image">
+            ${
+              product.image_url
+                ? `<img
+                    src="${esc(product.image_url)}"
+                    alt="${esc(product.name)}"
+                    loading="lazy"
+                  >`
+                : '<span class="no-product-image">SEM FOTO</span>'
+            }
+
+            <button
+              class="product-add"
+              data-add="${esc(product.id)}"
+              type="button"
+              aria-label="Adicionar ${esc(product.name)} ao carrinho"
+            >
+              +
+            </button>
+          </div>
 
           <div class="product-info">
-            <small>${esc(product.category)}</small>
+            <small>${esc(product.category || "")}</small>
 
             <h3>${esc(product.name)}</h3>
 
             <p>${esc(product.description || "")}</p>
 
-            <strong>${money(product.price)}</strong>
-
-            <button
-              class="primary"
-              data-add="${esc(product.id)}"
-              type="button"
-            >
-              ADICIONAR
-            </button>
+            <div class="product-bottom">
+              <strong>${money(product.price)}</strong>
+            </div>
           </div>
+
         </article>
       `)
       .join("");
@@ -628,78 +640,94 @@
   // ==========================================
   // RENDERIZAR CARRINHO
   // ==========================================
-function renderCart() {
-  const count = cart.reduce(
-    (sum, item) => sum + item.quantity,
-    0
-  );
 
-  const subtotal = getSubtotal();
-  const fee = Number(cfg.deliveryFee) || 0;
+  function renderCart() {
+    const count = cart.reduce(
+      (sum, item) => sum + item.quantity,
+      0
+    );
 
-  const discount = Math.min(
-    Number(appliedCoupon?.discount) || 0,
-    subtotal
-  );
+    const subtotal = getSubtotal();
+    const fee = Number(cfg.deliveryFee) || 0;
 
-  const total = Math.max(
-    0,
-    subtotal - discount + fee
-  );
+    const discount = Math.min(
+      Number(appliedCoupon?.discount) || 0,
+      subtotal
+    );
 
-  $("cartBar").hidden = count === 0;
+    const total = Math.max(
+      0,
+      subtotal - discount + fee
+    );
 
-  $("cartCount").textContent = `${count} itens`;
-  $("cartTotal").textContent = money(subtotal);
+    if ($("cartBar")) {
+      $("cartBar").hidden = count === 0;
+    }
 
-  $("cartItems").innerHTML = cart
-    .map(item => `
-      <div class="cart-item">
-        <div>
-          <b>${esc(item.name)}</b>
-          <small>${money(item.price)} × ${item.quantity}</small>
-        </div>
+    if ($("cartCount")) {
+      $("cartCount").textContent = `${count} itens`;
+    }
 
-        <div>
-          <button data-minus="${esc(item.id)}" type="button">−</button>
-          <button data-plus="${esc(item.id)}" type="button">+</button>
-        </div>
-      </div>
-    `)
-    .join("");
+    if ($("cartTotal")) {
+      $("cartTotal").textContent = money(subtotal);
+    }
 
-  $("cartItems")
-    .querySelectorAll("[data-minus]")
-    .forEach(button => {
-      button.onclick = () => {
-        changeQuantity(button.dataset.minus, -1);
-      };
-    });
+    if ($("cartItems")) {
+      $("cartItems").innerHTML = cart
+        .map(item => `
+          <div class="cart-item">
+            <div>
+              <b>${esc(item.name)}</b>
+              <small>${money(item.price)} × ${item.quantity}</small>
+            </div>
 
-  $("cartItems")
-    .querySelectorAll("[data-plus]")
-    .forEach(button => {
-      button.onclick = () => {
-        changeQuantity(button.dataset.plus, 1);
-      };
-    });
+            <div>
+              <button data-minus="${esc(item.id)}" type="button">−</button>
+              <button data-plus="${esc(item.id)}" type="button">+</button>
+            </div>
+          </div>
+        `)
+        .join("");
 
-  $("subtotal").textContent = money(subtotal);
-  $("delivery").textContent = money(fee);
+      $("cartItems")
+        .querySelectorAll("[data-minus]")
+        .forEach(button => {
+          button.onclick = () => {
+            changeQuantity(button.dataset.minus, -1);
+          };
+        });
 
-  if ($("discount")) {
-    $("discount").textContent = `- ${money(discount)}`;
+      $("cartItems")
+        .querySelectorAll("[data-plus]")
+        .forEach(button => {
+          button.onclick = () => {
+            changeQuantity(button.dataset.plus, 1);
+          };
+        });
+    }
+
+    if ($("subtotal")) {
+      $("subtotal").textContent = money(subtotal);
+    }
+
+    if ($("delivery")) {
+      $("delivery").textContent = money(fee);
+    }
+
+    if ($("discount")) {
+      $("discount").textContent = `- ${money(discount)}`;
+    }
+
+    if ($("discountRow")) {
+      $("discountRow").hidden = discount <= 0;
+    }
+
+    if ($("grandTotal")) {
+      $("grandTotal").textContent = money(total);
+    }
+
+    saveState();
   }
-
-  if ($("discountRow")) {
-    $("discountRow").hidden = discount <= 0;
-  }
-
-  $("grandTotal").textContent = money(total);
-
-  saveState();
-}
-
 
   // ==========================================
   // ALTERAR QUANTIDADE
@@ -749,151 +777,149 @@ function renderCart() {
   // FINALIZAR PEDIDO
   // ==========================================
 
+  $("checkoutForm").onsubmit = async event => {
+    event.preventDefault();
 
-$("checkoutForm").onsubmit = async event => {
-  event.preventDefault();
-
-  if (!cart.length) {
-    alert("Seu carrinho está vazio.");
-    return;
-  }
-
-  const name = $("customerName").value.trim();
-  const address = $("customerAddress").value.trim();
-  const payment = $("payment").value;
-  const notes = $("notes").value.trim();
-
-  if (!name || !address) {
-    alert("Preencha seu nome e endereço.");
-    return;
-  }
-
-  const phone = String(cfg.whatsapp || "").replace(/\D/g, "");
-
-  if (!phone) {
-    alert("Configure o WhatsApp no config.js.");
-    return;
-  }
-
-  if (!sb) {
-    alert("Não foi possível conectar ao banco de dados.");
-    return;
-  }
-
-  // Revalida o cupom antes de montar o pedido
-  if (appliedCoupon) {
-    const code = appliedCoupon.code;
-    const validCoupon = await applyCoupon(code, true);
-
-    if (!validCoupon) {
-      alert(
-        "Não foi possível confirmar seu cupom. Verifique o código e tente novamente."
-      );
+    if (!cart.length) {
+      alert("Seu carrinho está vazio.");
       return;
     }
-  }
 
-  const subtotal = getSubtotal();
-  const fee = Number(cfg.deliveryFee) || 0;
+    const name = $("customerName").value.trim();
+    const address = $("customerAddress").value.trim();
+    const payment = $("payment").value;
+    const notes = $("notes").value.trim();
 
-  const discount = Math.min(
-    Number(appliedCoupon?.discount) || 0,
-    subtotal
-  );
-
-  const total = Math.max(0, subtotal - discount + fee);
-
-  // Produtos salvos como cópia dos dados do momento da compra
-  const orderItems = cart.map(item => ({
-    product_id: item.id || null,
-    name: item.name,
-    price: Number(item.price),
-    quantity: Number(item.quantity)
-  }));
-
-  // Abre uma janela antes da comunicação com o banco
-  // para evitar bloqueio do navegador ao abrir o WhatsApp
-  const whatsappWindow = window.open("about:blank", "_blank");
-
-  try {
-    // Salva o pedido e recebe a numeração automática
-    const { data, error } = await sb.rpc("create_delivery_order", {
-      p_customer_name: name,
-      p_customer_address: address,
-      p_payment_method: payment,
-      p_items: orderItems,
-      p_subtotal: subtotal,
-      p_discount: discount,
-      p_delivery_fee: fee,
-      p_total: total,
-      p_coupon_code: appliedCoupon?.code || null,
-      p_notes: notes || null
-    });
-
-    if (error) {
-      throw error;
+    if (!name || !address) {
+      alert("Preencha seu nome e endereço.");
+      return;
     }
 
-    const orderNumber = data?.order_number;
+    const phone = String(cfg.whatsapp || "").replace(/\D/g, "");
 
-    if (!orderNumber) {
-      throw new Error("O banco não retornou o número do pedido.");
+    if (!phone) {
+      alert("Configure o WhatsApp no config.js.");
+      return;
     }
 
-    // Monta a mensagem do WhatsApp
-    let message = `*PEDIDO #${orderNumber} - CHOPPERIA GORDE*\n\n`;
-
-    message += `*Cliente:* ${name}\n`;
-    message += `*Endereço:* ${address}\n\n`;
-
-    message += `*PRODUTOS:*\n`;
-
-    cart.forEach(item => {
-      message += `${item.quantity}x ${item.name} - ${money(item.price * item.quantity)}\n`;
-    });
-
-    message += `\nSubtotal: ${money(subtotal)}`;
-
-    if (appliedCoupon && discount > 0) {
-      message += `\nCupom: ${appliedCoupon.code}`;
-      message += `\nDesconto: - ${money(discount)}`;
+    if (!sb) {
+      alert("Não foi possível conectar ao banco de dados.");
+      return;
     }
 
-    message += `\nEntrega: ${money(fee)}`;
-    message += `\n*TOTAL: ${money(total)}*`;
-    message += `\nPagamento: ${payment}`;
+    // Revalida o cupom antes de montar o pedido
+    if (appliedCoupon) {
+      const code = appliedCoupon.code;
+      const validCoupon = await applyCoupon(code, true);
 
-    if (notes) {
-      message += `\nObservações: ${notes}`;
+      if (!validCoupon) {
+        alert(
+          "Não foi possível confirmar seu cupom. Verifique o código e tente novamente."
+        );
+        return;
+      }
     }
 
-    message += `\n\n*Número do pedido: #${orderNumber}*`;
+    const subtotal = getSubtotal();
+    const fee = Number(cfg.deliveryFee) || 0;
 
-    const whatsappUrl =
-      `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-
-    if (whatsappWindow) {
-      whatsappWindow.location.href = whatsappUrl;
-    } else {
-      window.location.href = whatsappUrl;
-    }
-
-    alert(`Pedido #${orderNumber} registrado com sucesso!`);
-
-  } catch (error) {
-    console.error("Erro ao registrar pedido:", error);
-
-    if (whatsappWindow) {
-      whatsappWindow.close();
-    }
-
-    alert(
-      "Não foi possível registrar seu pedido. Tente novamente.\\n" +
-      (error.message || "")
+    const discount = Math.min(
+      Number(appliedCoupon?.discount) || 0,
+      subtotal
     );
-  }
-};
 
+    const total = Math.max(0, subtotal - discount + fee);
+
+    // Produtos salvos como cópia dos dados do momento da compra
+    const orderItems = cart.map(item => ({
+      product_id: item.id || null,
+      name: item.name,
+      price: Number(item.price),
+      quantity: Number(item.quantity)
+    }));
+
+    // Abre uma janela antes da comunicação com o banco
+    // para evitar bloqueio do navegador ao abrir o WhatsApp
+    const whatsappWindow = window.open("about:blank", "_blank");
+
+    try {
+      // Salva o pedido e recebe a numeração automática
+      const { data, error } = await sb.rpc("create_delivery_order", {
+        p_customer_name: name,
+        p_customer_address: address,
+        p_payment_method: payment,
+        p_items: orderItems,
+        p_subtotal: subtotal,
+        p_discount: discount,
+        p_delivery_fee: fee,
+        p_total: total,
+        p_coupon_code: appliedCoupon?.code || null,
+        p_notes: notes || null
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      const orderNumber = data?.order_number;
+
+      if (!orderNumber) {
+        throw new Error("O banco não retornou o número do pedido.");
+      }
+
+      // Monta a mensagem do WhatsApp
+      let message = `*PEDIDO #${orderNumber} - CHOPPERIA GORDE*\n\n`;
+
+      message += `*Cliente:* ${name}\n`;
+      message += `*Endereço:* ${address}\n\n`;
+
+      message += `*PRODUTOS:*\n`;
+
+      cart.forEach(item => {
+        message += `${item.quantity}x ${item.name} - ${money(item.price * item.quantity)}\n`;
+      });
+
+      message += `\nSubtotal: ${money(subtotal)}`;
+
+      if (appliedCoupon && discount > 0) {
+        message += `\nCupom: ${appliedCoupon.code}`;
+        message += `\nDesconto: - ${money(discount)}`;
+      }
+
+      message += `\nEntrega: ${money(fee)}`;
+      message += `\n*TOTAL: ${money(total)}*`;
+      message += `\nPagamento: ${payment}`;
+
+      if (notes) {
+        message += `\nObservações: ${notes}`;
+      }
+
+      message += `\n\n*Número do pedido: #${orderNumber}*`;
+
+      const whatsappUrl =
+        `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+
+      if (whatsappWindow) {
+        whatsappWindow.location.href = whatsappUrl;
+      } else {
+        window.location.href = whatsappUrl;
+      }
+
+      alert(`Pedido #${orderNumber} registrado com sucesso!`);
+
+    } catch (error) {
+      console.error("Erro ao registrar pedido:", error);
+
+      if (whatsappWindow) {
+        whatsappWindow.close();
+      }
+
+      alert(
+        "Não foi possível registrar seu pedido. Tente novamente.\n" +
+        (error.message || "")
+      );
+    }
+  };
 
   // ==========================================
   // INICIAR SISTEMA
@@ -902,4 +928,3 @@ $("checkoutForm").onsubmit = async event => {
   loadProducts();
 
 })();
-          

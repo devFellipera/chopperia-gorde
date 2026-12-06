@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -191,14 +192,63 @@
             ></textarea>
           </label>
 
-          <label>
-            URL da foto (opcional)
-            <input
-              id="pImage"
-              type="url"
-              placeholder="https://..."
-            >
-          </label>
+
+          <!-- =====================================================
+              FOTO DO PRODUTO
+              OPÇÃO 1: URL
+              OPÇÃO 2: DISPOSITIVO
+          ====================================================== -->
+
+          <div class="image-upload-area">
+
+            <label>
+              URL da foto (opcional)
+
+              <input
+                id="pImage"
+                type="url"
+                placeholder="https://..."
+              >
+            </label>
+
+            <div class="image-upload-divider">
+              <span>OU ESCOLHA UMA FOTO DO DISPOSITIVO</span>
+            </div>
+
+            <label for="pImageFile" class="image-file-label">
+              <span>📷 ESCOLHER FOTO DO CELULAR OU COMPUTADOR</span>
+
+              <input
+                id="pImageFile"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+              >
+            </label>
+
+            <div id="pImagePreview" class="image-preview" hidden>
+
+              <img
+                id="pImagePreviewImg"
+                src=""
+                alt="Prévia da foto do produto"
+              >
+
+              <div class="image-preview-info">
+                <strong>Foto selecionada</strong>
+                <small>
+                  Esta imagem será enviada ao salvar o produto.
+                </small>
+              </div>
+
+            </div>
+
+            <small class="muted">
+              Formatos aceitos: JPG, PNG, WEBP e GIF.
+              Tamanho máximo: 5 MB.
+            </small>
+
+          </div>
+
 
           <label class="check-label">
             <input id="pAvailable" type="checkbox" checked>
@@ -379,8 +429,6 @@
 
             <h3>Onde o cupom poderá ser utilizado?</h3>
 
-            <!-- MARCADO = TODAS AS CATEGORIAS -->
-
             <label class="check-label">
               <input
                 id="cApplyToAll"
@@ -390,17 +438,12 @@
               Aplicar a todas as categorias
             </label>
 
-
-            <!-- DESMARCADO = ESCOLHER CATEGORIAS -->
-
             <div id="couponCategoryPicker" hidden>
 
               <p class="muted">
                 Selecione as categorias nas quais este cupom
                 poderá ser utilizado:
               </p>
-
-              <!-- AS CATEGORIAS SERÃO CARREGADAS PELO ADMIN.JS -->
 
               <div id="couponCategoriesList"></div>
 
@@ -409,9 +452,7 @@
           </div>
 
 
-          <!-- =====================================================
-              10. BOTÕES DO FORMULÁRIO DE CUPONS
-          ====================================================== -->
+          <!-- BOTÕES DO FORMULÁRIO DE CUPONS -->
 
           <div class="form-actions">
 
@@ -432,9 +473,7 @@
         </form>
 
 
-        <!-- =====================================================
-            11. LISTA DE CUPONS CADASTRADOS
-        ====================================================== -->
+        <!-- LISTA DE CUPONS CADASTRADOS -->
 
         <section class="admin-panel products-panel">
 
@@ -450,7 +489,7 @@
 
 
       <!-- =====================================================
-          12. ABA PEDIDOS
+          10. ABA PEDIDOS
       ====================================================== -->
 
       <section id="ordersSection" class="admin-panel" hidden>
@@ -517,14 +556,14 @@
 
 
   <!-- =====================================================
-      13. BIBLIOTECAS E ARQUIVOS JAVASCRIPT
+      11. BIBLIOTECAS E ARQUIVOS JAVASCRIPT
   ====================================================== -->
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-  <script src="config.js"></script>
+  <script src="bd-configs/config.js"></script>
 
-  <script src="admin.js"></script>
+  <script src="bd-configs/admin.js"></script>
 
 </body>
 </html>

@@ -1110,7 +1110,7 @@ footer small {
 }
 
 /* ==========================================
-   PRIVACIDADE
+  PRIVACIDADE
 ========================================== */
 
 .privacy-page {
@@ -1275,7 +1275,7 @@ footer small {
 /* MOBILE */
 
 /* ==========================================
-   ROLAGEM
+  ROLAGEM
 ========================================== */
 
 ::-webkit-scrollbar {
@@ -1297,7 +1297,7 @@ footer small {
 }
 
 /* ==========================================
-   RESPONSIVIDADE
+  RESPONSIVIDADE
 ========================================== */
 
 @media (max-width: 850px) {
@@ -1435,7 +1435,7 @@ footer small {
   .privacy-content section {
     margin-top: 28px;
   }
-}
+
 
 @media (max-width: 390px) {
   .product-card {
@@ -1488,5 +1488,148 @@ footer small {
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
     animation-duration: .01ms !important;
+  }
+}
+
+/* ==========================================
+   PRODUTOS — LAYOUT COMPACTO ESTILO KEETA
+   ========================================== */
+
+.products {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  width: 100% !important;
+}
+
+.product-card {
+  display: flex !important;
+  flex-direction: row-reverse !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 16px !important;
+  width: 100% !important;
+  min-height: 145px !important;
+  padding: 16px 4px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #ffffff18 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.product-card:hover {
+  background: #ffffff05 !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* Foto do produto */
+.product-image {
+  position: relative !important;
+  flex: 0 0 118px !important;
+  width: 118px !important;
+  min-width: 118px !important;
+  height: 118px !important;
+  min-height: 118px !important;
+  max-height: 118px !important;
+  overflow: hidden !important;
+  border-radius: 12px !important;
+  background: #1b1b20 !important;
+  align-self: center !important;
+}
+
+.product-image img {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: center !important;
+}
+
+/* Informações */
+.product-info {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+
+.product-info > small {
+  display: block;
+  font-size: 9px !important;
+  margin-bottom: 5px;
+}
+
+.product-info h3 {
+  font-size: 16px !important;
+  line-height: 1.35 !important;
+  margin: 4px 0 6px !important;
+}
+
+.product-info p {
+  font-size: 11px !important;
+  line-height: 1.5 !important;
+  margin: 4px 0 8px !important;
+  min-height: 0 !important;
+  -webkit-line-clamp: 2 !important;
+}
+
+.product-bottom {
+  margin-top: 8px !important;
+}
+
+.product-bottom strong {
+  font-size: 17px !important;
+}
+
+/* Botão adicionar */
+.product-add {
+  position: absolute !important;
+  right: 6px !important;
+  bottom: 6px !important;
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 9px !important;
+  background: #fff !important;
+  color: #111 !important;
+  font-size: 25px !important;
+  z-index: 2;
+}
+
+/* Sem foto */
+.no-product-image {
+  font-size: 9px !important;
+  text-align: center;
+}
+
+/* Celular */
+@media (max-width: 720px) {
+  .product-card {
+    min-height: 125px !important;
+    gap: 12px !important;
+    padding: 14px 0 !important;
+  }
+
+  .product-image {
+    flex-basis: 100px !important;
+    width: 100px !important;
+    min-width: 100px !important;
+    height: 100px !important;
+    min-height: 100px !important;
+    max-height: 100px !important;
+  }
+
+  .product-info h3 {
+    font-size: 14px !important;
+  }
+
+  .product-info p {
+    font-size: 10px !important;
+  }
+
+  .product-bottom strong {
+    font-size: 15px !important;
   }
 }

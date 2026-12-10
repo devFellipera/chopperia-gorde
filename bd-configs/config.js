@@ -13,4 +13,5 @@ window.GORDE_CONFIG = {
   supabaseAnonKey: "sb_publishable_IGlIfmnC1oUh1V8AuxU88w_chd0Bh1B"
 
 };
+console.log("✅ DeliveryGorde carregado com sucesso!");
 

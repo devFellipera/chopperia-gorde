@@ -328,13 +328,33 @@
     return { authorized: true };
   }
 
+
+  // =====================================================
+  // 4.1. EXIBIÇÃO DO LOGIN E DO PAINEL
+  // =====================================================
+
   function showLoginPanel() {
-    $("dashboard").hidden = true;
-    $("loginPanel").hidden = false;
+    const dashboardPanel = $("dashboard");
+    const loginPanel = $("loginPanel");
+
+    if (dashboardPanel) {
+      dashboardPanel.hidden = true;
+    } else {
+      console.error("HTML: elemento #dashboard não encontrado.");
+    }
+
+    if (loginPanel) {
+      loginPanel.hidden = false;
+    } else {
+      console.error("HTML: elemento #loginPanel não encontrado.");
+    }
   }
 
+  // =====================================================
+  // 4.2. VERIFICAR SESSÃO
+  // =====================================================
+
   async function session() {
-    // Sempre começa escondendo o painel.
     showLoginPanel();
 
     if (!sb) {
@@ -354,72 +374,124 @@
     }
   }
 
-  async function show() {
-    // Nunca mostra o painel antes de verificar a autorização.
+  // =====================================================
+  // 4.3. LIBERAR PAINEL APÓS AUTORIZAÇÃO
+  // =====================================================
+
+async function show() {
+  // Mantém o painel escondido enquanto verifica a autorização.
+  showLoginPanel();
+
+  const access = await verifyAdminAccess();
+
+  if (!access.authorized) {
     showLoginPanel();
 
-    const access = await verifyAdminAccess();
-
-    if (!access.authorized) {
-      showLoginPanel();
-
-      if (access.error) {
-        msg(access.error);
-      }
-
-      return false;
+    if (access.error) {
+      msg(access.error);
     }
 
-    $("loginPanel").hidden = true;
-    $("dashboard").hidden = false;
-
-    await Promise.all([
-      loadProducts(),
-      loadCoupons(),
-      loadOrders()
-    ]);
-
-    activateTab(
-      localStorage.getItem("gorde_admin_tab") || "products"
-    );
-
-    return true;
+    return false;
   }
 
+  const loginPanel = $("loginPanel");
+  const dashboardPanel = $("dashboard");
+
+  if (!loginPanel || !dashboardPanel) {
+    console.error("Estrutura HTML do painel não encontrada.", {
+      loginPanel,
+      dashboardPanel
+    });
+
+    msg(
+      "Erro na estrutura do admin.html. " +
+      "Confira os IDs loginPanel e dashboard."
+    );
+
+    return false;
+  }
+
+  loginPanel.hidden = true;
+  dashboardPanel.hidden = false;
+
+  // Carrega os dados sem misturar as funções.
+  await Promise.all([
+    loadProducts(),
+    loadCoupons(),
+    loadOrders()
+  ]);
+
+  // Abre a última aba utilizada ou o Dashboard.
+  activateTab(
+    localStorage.getItem("gorde_admin_tab") || "dashboard"
+  );
+
+  return true;
+}
+
+
+  
   // =====================================================
   // 5. NAVEGAÇÃO ENTRE ABAS
   // =====================================================
 
   function activateTab(tab) {
-    const selectedTab = [
+    const validTabs = [
+      "dashboard",
       "products",
       "coupons",
       "orders"
-    ].includes(tab) ? tab : "products";
+    ];
 
+    const selectedTab = validTabs.includes(tab)
+      ? tab
+      : "dashboard";
+
+    // Atualiza o botão selecionado.
     document.querySelectorAll("[data-tab]").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.tab === selectedTab
-      );
+      const isActive = button.dataset.tab === selectedTab;
+
+      button.classList.toggle("active", isActive);
+      button.setAttribute("aria-selected", String(isActive));
     });
 
-    $("productsSection").hidden = selectedTab !== "products";
-    $("couponsSection").hidden = selectedTab !== "coupons";
-    $("ordersSection").hidden = selectedTab !== "orders";
+    // Controla a exibição de cada seção.
+    const sections = {
+      dashboard: $("dashboardOverview"),
+      products: $("productsSection"),
+      coupons: $("couponsSection"),
+      orders: $("ordersSection")
+    };
 
+    Object.entries(sections).forEach(([name, section]) => {
+      if (section) {
+        section.hidden = name !== selectedTab;
+      }
+    });
+
+    // Salva a aba selecionada.
     localStorage.setItem("gorde_admin_tab", selectedTab);
 
+    // Atualiza os pedidos ao entrar na aba.
     if (selectedTab === "orders") {
       loadOrders();
     }
+
+    // Atualiza o Dashboard ao entrar nele.
+    if (selectedTab === "dashboard") {
+      if (typeof renderDashboard === "function") {
+        renderDashboard();
+      }
+    }
   }
 
+  // Eventos dos botões de navegação.
   document.querySelectorAll("[data-tab]").forEach(button => {
     button.addEventListener("click", () => {
       activateTab(button.dataset.tab);
     });
   });
+
 
 
   // =====================================================
@@ -1266,35 +1338,44 @@
   // 15. PEDIDOS - CARREGAR
   // =====================================================
 
-  async function loadOrders() {
-    if (!sb) return;
+ async function loadOrders() {
+  if (!sb) return;
 
-    $("adminOrders").innerHTML =
+  const container = $("adminOrders");
+
+  if (container) {
+    container.innerHTML =
       '<p class="muted">Carregando pedidos...</p>';
+  }
 
-    const { data, error } = await sb
-      .from("orders")
-      .select("*")
-      .order("created_at", { ascending: false });
+  const { data, error } = await sb
+    .from("orders")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    if (error) {
-      console.error("Erro ao carregar pedidos:", error);
+  if (error) {
+    console.error("Erro ao carregar pedidos:", error);
 
-      $("adminOrders").innerHTML = `
+    if (container) {
+      container.innerHTML = `
         <p class="muted">
           Não foi possível carregar os pedidos.
           Verifique as permissões da tabela orders.
         </p>
         <p class="muted">${esc(error.message)}</p>
       `;
-
-      return;
     }
 
-    orders = data || [];
-
-    renderOrders();
+    return;
   }
+
+  // Atualiza a variável global com os pedidos recebidos.
+  orders = data || [];
+
+  // Atualiza a lista de pedidos e o Dashboard.
+  renderOrders();
+  renderDashboard();
+}
 
 
   // =====================================================
@@ -1529,6 +1610,343 @@
   $("orderStatusFilter").addEventListener("change", renderOrders);
   $("orderTypeFilter").addEventListener("change", renderOrders);
 
+    // =====================================================
+  // 17.1. DASHBOARD - INDICADORES E RELATÓRIOS
+  // =====================================================
+
+  let dashboardPeriod = "today";
+
+  function getDashboardPeriodOrders() {
+    const now = new Date();
+    const start = new Date(now);
+
+    if (dashboardPeriod === "today") {
+      start.setHours(0, 0, 0, 0);
+    } else if (dashboardPeriod === "7") {
+      start.setDate(start.getDate() - 6);
+      start.setHours(0, 0, 0, 0);
+    } else {
+      start.setDate(start.getDate() - 29);
+      start.setHours(0, 0, 0, 0);
+    }
+
+    return orders.filter(order => {
+      if (order.is_test) return false;
+
+      const date = new Date(order.created_at);
+
+      return (
+        !Number.isNaN(date.getTime()) &&
+        date >= start &&
+        date <= now
+      );
+    });
+  }
+
+  function renderDashboard() {
+    const revenueElement = $("dashRevenue");
+    const ordersElement = $("dashOrders");
+    const averageElement = $("dashAverage");
+    const activeElement = $("dashActive");
+
+    // Se o HTML não tiver os elementos do Dashboard, não interrompe o admin.
+    if (
+      !revenueElement ||
+      !ordersElement ||
+      !averageElement ||
+      !activeElement
+    ) {
+      console.warn("Dashboard: confira os IDs dos indicadores no admin.html.");
+      return;
+    }
+
+    const periodOrders = getDashboardPeriodOrders();
+
+    // Pedidos cancelados não entram no faturamento.
+    const validOrders = periodOrders.filter(order =>
+      order.status !== "Cancelado"
+    );
+
+    const revenue = validOrders.reduce(
+      (total, order) => total + Number(order.total || 0),
+      0
+    );
+
+    const salesCount = validOrders.length;
+    const average = salesCount ? revenue / salesCount : 0;
+
+    // Pedidos ativos representam a fila atual, independentemente do período.
+    const active = orders.filter(order =>
+      !order.is_test &&
+      ["Novo", "Em preparo", "Saiu para entrega"].includes(order.status)
+    ).length;
+
+    revenueElement.textContent = money(revenue);
+    ordersElement.textContent = String(salesCount);
+    averageElement.textContent = money(average);
+    activeElement.textContent = String(active);
+
+    renderDashboardChart(validOrders);
+    renderDashboardTopProducts(validOrders);
+    renderDashboardRecentOrders(periodOrders);
+    renderDashboardStatuses(periodOrders);
+  }
+
+  // -----------------------------------------------------
+  // GRÁFICO DE VENDAS
+  // -----------------------------------------------------
+
+  function renderDashboardChart(periodOrders) {
+    const container = $("dashChart");
+    if (!container) return;
+
+    const now = new Date();
+    const buckets = [];
+
+    if (dashboardPeriod === "today") {
+      // Vendas agrupadas por hora, em intervalos de 3 horas.
+      for (let hour = 0; hour < 24; hour += 3) {
+        buckets.push({
+          label: `${String(hour).padStart(2, "0")}h`,
+          start: hour,
+          end: hour + 3,
+          value: 0
+        });
+      }
+
+      periodOrders.forEach(order => {
+        const date = new Date(order.created_at);
+        const hour = date.getHours();
+        const bucket = buckets.find(item =>
+          hour >= item.start && hour < item.end
+        );
+
+        if (bucket) {
+          bucket.value += Number(order.total || 0);
+        }
+      });
+    } else {
+      const days = dashboardPeriod === "7" ? 7 : 30;
+
+      for (let i = days - 1; i >= 0; i--) {
+        const date = new Date(now);
+        date.setDate(date.getDate() - i);
+        date.setHours(0, 0, 0, 0);
+
+        buckets.push({
+          label: date.toLocaleDateString("pt-BR", {
+            day: "2-digit",
+            month: "2-digit"
+          }),
+          dateKey: date.toDateString(),
+          value: 0
+        });
+      }
+
+      periodOrders.forEach(order => {
+        const date = new Date(order.created_at);
+        const bucket = buckets.find(item =>
+          item.dateKey === new Date(
+            date.getFullYear(),
+            date.getMonth(),
+            date.getDate()
+          ).toDateString()
+        );
+
+        if (bucket) {
+          bucket.value += Number(order.total || 0);
+        }
+      });
+    }
+
+    const maxValue = Math.max(
+      ...buckets.map(item => item.value),
+      1
+    );
+
+    container.innerHTML = `
+      <div class="dashboard-chart">
+        ${buckets.map(bucket => {
+          const height = Math.max(
+            bucket.value > 0 ? 4 : 0,
+            (bucket.value / maxValue) * 100
+          );
+
+          return `
+            <div class="dashboard-chart-column"
+                 title="${esc(bucket.label)}: ${money(bucket.value)}">
+
+              <div class="dashboard-chart-value">
+                ${bucket.value > 0 ? money(bucket.value) : ""}
+              </div>
+
+              <div class="dashboard-chart-track">
+                <div
+                  class="dashboard-chart-bar"
+                  style="height: ${height}%"
+                ></div>
+              </div>
+
+              <small>${esc(bucket.label)}</small>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  // -----------------------------------------------------
+  // PRODUTOS MAIS VENDIDOS
+  // -----------------------------------------------------
+
+  function renderDashboardTopProducts(periodOrders) {
+    const container = $("dashTopProducts");
+    if (!container) return;
+
+    const ranking = new Map();
+
+    periodOrders.forEach(order => {
+      const items = Array.isArray(order.items) ? order.items : [];
+
+      items.forEach(item => {
+        const name = String(item.name || "Produto sem nome");
+        const quantity = Number(item.quantity || 0);
+
+        if (!ranking.has(name)) {
+          ranking.set(name, {
+            name,
+            quantity: 0,
+            total: 0
+          });
+        }
+
+        const product = ranking.get(name);
+        product.quantity += quantity;
+        product.total +=
+          Number(item.price || 0) * quantity;
+      });
+    });
+
+    const topProducts = [...ranking.values()]
+      .sort((a, b) => b.quantity - a.quantity)
+      .slice(0, 5);
+
+    container.innerHTML = topProducts.length
+      ? topProducts.map((product, index) => `
+          <div class="dashboard-list-item">
+            <div>
+              <b>${index + 1}. ${esc(product.name)}</b>
+              <small>${product.quantity} unidade(s) vendida(s)</small>
+            </div>
+
+            <strong>${money(product.total)}</strong>
+          </div>
+        `).join("")
+      : '<p class="muted">Nenhuma venda de produtos neste período.</p>';
+  }
+
+  // -----------------------------------------------------
+  // PEDIDOS RECENTES
+  // -----------------------------------------------------
+
+  function renderDashboardRecentOrders(periodOrders) {
+    const container = $("dashRecentOrders");
+    if (!container) return;
+
+    const recent = [...periodOrders]
+      .sort((a, b) =>
+        new Date(b.created_at) - new Date(a.created_at)
+      )
+      .slice(0, 5);
+
+    container.innerHTML = recent.length
+      ? recent.map(order => `
+          <div class="dashboard-list-item">
+            <div>
+              <b>Pedido #${esc(order.order_number)}</b>
+              <small>
+                ${esc(order.customer_name || "Cliente não informado")}
+                · ${formatDate(order.created_at)}
+              </small>
+            </div>
+
+            <div>
+              <strong>${money(order.total)}</strong>
+              <small>${esc(order.status || "Sem status")}</small>
+            </div>
+          </div>
+        `).join("")
+      : '<p class="muted">Nenhum pedido neste período.</p>';
+  }
+
+  // -----------------------------------------------------
+  // PEDIDOS POR STATUS
+  // -----------------------------------------------------
+
+  function renderDashboardStatuses(periodOrders) {
+    const container = $("dashStatusList");
+    if (!container) return;
+
+    const counts = ORDER_STATUSES.map(status => ({
+      status,
+      quantity: periodOrders.filter(order =>
+        order.status === status
+      ).length
+    }));
+
+    container.innerHTML = counts.map(item => `
+      <div class="dashboard-list-item">
+        <span>${esc(item.status)}</span>
+        <strong>${item.quantity}</strong>
+      </div>
+    `).join("");
+  }
+
+  // -----------------------------------------------------
+  // 17.1 FILTROS DE PERÍODO DO DASHBOARD
+  // -----------------------------------------------------
+
+  document.querySelectorAll("[data-dashboard-period]")
+    .forEach(button => {
+      button.addEventListener("click", () => {
+        const period = button.dataset.dashboardPeriod;
+
+        if (!["today", "7", "30"].includes(period)) return;
+
+        dashboardPeriod = period;
+
+        document.querySelectorAll("[data-dashboard-period]")
+          .forEach(item => {
+            item.classList.toggle(
+              "active",
+              item.dataset.dashboardPeriod === dashboardPeriod
+            );
+          });
+
+        renderDashboard();
+      });
+    });
+
+// Atualizar Dashboard manualmente.
+    if ($("refreshDashboard")) {
+      $("refreshDashboard").addEventListener("click", async () => {
+        const button = $("refreshDashboard");
+
+        button.disabled = true;
+
+        try {
+          await loadOrders();
+          msg("Dashboard atualizado.");
+        } catch (error) {
+          console.error("Erro ao atualizar Dashboard:", error);
+          msg("Não foi possível atualizar o Dashboard.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+  
+
 
     // =====================================================
   // 18. LOGIN
@@ -1607,5 +2025,7 @@
   showLoginPanel();
 
   session();
+
+  console.log("✅ ADMIN.JS carregado com sucesso!");
 
 })();

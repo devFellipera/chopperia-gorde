@@ -8,12 +8,15 @@
 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111111">
+  <meta name="theme-color" content="#0b0b0d">
 
   <link rel="icon" href="assets/produtos/logo-gorde.jpg">
+  
 
   <title>Admin | Chopperia Gorde</title>
-  <link rel="stylesheet" href="style.css">
+
+  <!-- CSS EXCLUSIVO DO PAINEL ADMINISTRATIVO -->
+  <link rel="stylesheet" href="css/admin.css">
 </head>
 
 <body class="admin-body">
@@ -23,8 +26,10 @@
   ====================================================== -->
 
   <header class="topbar">
+
     <a class="brand" href="index.html">
       <span class="brand-mark">D</span>
+
       <span>
         <b>DELIVERY GORDE</b>
         <small>PAINEL ADMINISTRATIVO</small>
@@ -34,6 +39,7 @@
     <a class="admin-link" href="index.html">
       ← Voltar ao cardápio
     </a>
+
   </header>
 
 
@@ -43,18 +49,22 @@
 
   <main class="admin-container">
 
+
     <!-- =====================================================
         4. LOGIN
     ====================================================== -->
 
     <section id="loginPanel" class="admin-panel narrow">
+
       <span class="eyebrow">ACESSO RESTRITO</span>
+
       <h1>Entrar no painel</h1>
 
       <form id="loginForm">
 
         <label>
           E-mail
+
           <input
             id="email"
             type="email"
@@ -66,6 +76,7 @@
 
         <label>
           Senha
+
           <input
             id="password"
             type="password"
@@ -84,29 +95,39 @@
       <p class="muted">
         APENAS COLABORADORES DA CHOPPERIA GORDE.
       </p>
+
     </section>
 
 
     <!-- =====================================================
-      5. PAINEL ADMINISTRATIVO
+        5. PAINEL ADMINISTRATIVO
     ====================================================== -->
 
     <section id="dashboard" hidden>
 
+
+      <!-- CABEÇALHO DO PAINEL -->
+
       <div class="section-heading">
+
         <div>
           <span class="eyebrow">GERENCIE SUA LOJA</span>
           <h1>Painel administrativo</h1>
         </div>
 
-        <button id="logout" class="secondary" type="button">
+        <button
+          id="logout"
+          class="secondary"
+          type="button"
+        >
           SAIR
         </button>
+
       </div>
 
 
       <!-- =====================================================
-          6. NAVEGAÇÃO ENTRE ABAS
+          5.1. NAVEGAÇÃO
       ====================================================== -->
 
       <nav class="admin-tabs">
@@ -114,6 +135,14 @@
         <button
           type="button"
           class="admin-tab active"
+          data-tab="dashboard"
+        >
+          DASHBOARD
+        </button>
+
+        <button
+          type="button"
+          class="admin-tab"
           data-tab="products"
         >
           PRODUTOS
@@ -139,10 +168,216 @@
 
 
       <!-- =====================================================
+          6. DASHBOARD
+          SOMENTE QUATRO INDICADORES
+      ====================================================== -->
+
+      <section
+        id="dashboardOverview"
+        class="dashboard-content"
+        hidden
+      >
+
+        <!-- CABEÇALHO E FILTROS -->
+
+        <div class="dashboard-welcome">
+
+          <div>
+
+            <span class="eyebrow">
+              VISÃO GERAL DA LOJA
+            </span>
+
+            <h2>Dashboard</h2>
+
+            <p class="muted">
+              Acompanhe o desempenho do Delivery Gorde.
+            </p>
+
+          </div>
+
+
+          <!-- FILTROS DE PERÍODO -->
+
+          <div class="dashboard-filters">
+
+            <button
+              type="button"
+              class="dashboard-filter active"
+              data-dashboard-period="today"
+            >
+              HOJE
+            </button>
+
+            <button
+              type="button"
+              class="dashboard-filter"
+              data-dashboard-period="7"
+            >
+              7 DIAS
+            </button>
+
+            <button
+              type="button"
+              class="dashboard-filter"
+              data-dashboard-period="30"
+            >
+              30 DIAS
+            </button>
+
+            <button
+              type="button"
+              class="secondary"
+              id="refreshDashboard"
+            >
+              ATUALIZAR
+            </button>
+
+          </div>
+
+        </div>
+
+
+        <!-- =====================================================
+            6.1. INDICADORES
+        ====================================================== -->
+
+        <div class="dashboard-stats">
+
+
+          <!-- FATURAMENTO -->
+
+          <article class="dashboard-stat">
+
+            <div class="dashboard-stat-icon">
+              R$
+            </div>
+
+            <div>
+
+              <span class="dashboard-stat-label">
+                FATURAMENTO
+              </span>
+
+              <strong
+                id="dashRevenue"
+                class="dashboard-stat-value"
+              >
+                R$ 0,00
+              </strong>
+
+              <small class="dashboard-stat-description">
+                Vendas válidas no período
+              </small>
+
+            </div>
+
+          </article>
+
+
+          <!-- PEDIDOS -->
+
+          <article class="dashboard-stat">
+
+            <div class="dashboard-stat-icon">
+              <span>▤</span>
+            </div>
+
+            <div>
+
+              <span class="dashboard-stat-label">
+                PEDIDOS
+              </span>
+
+              <strong
+                id="dashOrders"
+                class="dashboard-stat-value"
+              >
+                0
+              </strong>
+
+              <small class="dashboard-stat-description">
+                Pedidos reais no período
+              </small>
+
+            </div>
+
+          </article>
+
+
+          <!-- TICKET MÉDIO -->
+
+          <article class="dashboard-stat">
+
+            <div class="dashboard-stat-icon">
+              <span>↗</span>
+            </div>
+
+            <div>
+
+              <span class="dashboard-stat-label">
+                TICKET MÉDIO
+              </span>
+
+              <strong
+                id="dashAverage"
+                class="dashboard-stat-value"
+              >
+                R$ 0,00
+              </strong>
+
+              <small class="dashboard-stat-description">
+                Valor médio por pedido
+              </small>
+
+            </div>
+
+          </article>
+
+
+          <!-- PEDIDOS ATIVOS -->
+
+          <article class="dashboard-stat">
+
+            <div class="dashboard-stat-icon">
+              <span>◷</span>
+            </div>
+
+            <div>
+
+              <span class="dashboard-stat-label">
+                PEDIDOS ATIVOS
+              </span>
+
+              <strong
+                id="dashActive"
+                class="dashboard-stat-value"
+              >
+                0
+              </strong>
+
+              <small class="dashboard-stat-description">
+                Aguardando conclusão
+              </small>
+
+            </div>
+
+          </article>
+
+        </div>
+
+      </section>
+
+
+      <!-- =====================================================
           7. ABA PRODUTOS
       ====================================================== -->
 
-      <div id="productsSection" class="admin-grid">
+      <section
+        id="productsSection"
+        class="admin-grid"
+        hidden
+      >
 
         <!-- FORMULÁRIO DE PRODUTOS -->
 
@@ -150,10 +385,14 @@
 
           <h2 id="formTitle">Adicionar produto</h2>
 
-          <input id="productId" type="hidden">
+          <input
+            id="productId"
+            type="hidden"
+          >
 
           <label>
             Nome do produto
+
             <input
               id="pName"
               type="text"
@@ -164,6 +403,7 @@
 
           <label>
             Categoria
+
             <input
               id="pCategory"
               type="text"
@@ -174,6 +414,7 @@
 
           <label>
             Preço (R$)
+
             <input
               id="pPrice"
               type="number"
@@ -186,6 +427,7 @@
 
           <label>
             Descrição
+
             <textarea
               id="pDescription"
               placeholder="Descrição do produto"
@@ -193,11 +435,7 @@
           </label>
 
 
-          <!-- =====================================================
-              FOTO DO PRODUTO
-              OPÇÃO 1: URL
-              OPÇÃO 2: DISPOSITIVO
-          ====================================================== -->
+          <!-- FOTO DO PRODUTO -->
 
           <div class="image-upload-area">
 
@@ -215,17 +453,28 @@
               <span>OU ESCOLHA UMA FOTO DO DISPOSITIVO</span>
             </div>
 
-            <label for="pImageFile" class="image-file-label">
-              <span>📷 ESCOLHER FOTO DO CELULAR OU COMPUTADOR</span>
+            <label
+              for="pImageFile"
+              class="image-file-label"
+            >
+
+              <span>
+                📷 ESCOLHER FOTO DO CELULAR OU COMPUTADOR
+              </span>
 
               <input
                 id="pImageFile"
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
               >
+
             </label>
 
-            <div id="pImagePreview" class="image-preview" hidden>
+            <div
+              id="pImagePreview"
+              class="image-preview"
+              hidden
+            >
 
               <img
                 id="pImagePreviewImg"
@@ -234,10 +483,13 @@
               >
 
               <div class="image-preview-info">
+
                 <strong>Foto selecionada</strong>
+
                 <small>
                   Esta imagem será enviada ao salvar o produto.
                 </small>
+
               </div>
 
             </div>
@@ -251,9 +503,17 @@
 
 
           <label class="check-label">
-            <input id="pAvailable" type="checkbox" checked>
+
+            <input
+              id="pAvailable"
+              type="checkbox"
+              checked
+            >
+
             Produto disponível
+
           </label>
+
 
           <div class="form-actions">
 
@@ -270,6 +530,7 @@
             </button>
 
           </div>
+
         </form>
 
 
@@ -280,27 +541,41 @@
           <h2>Produtos cadastrados</h2>
 
           <label class="category-filter">
+
             Filtrar produtos por categoria
 
             <select id="categoryFilter">
-              <option value="all">Todas as categorias</option>
+
+              <option value="all">
+                Todas as categorias
+              </option>
+
             </select>
+
           </label>
 
           <div id="adminProducts">
-            <p class="muted">Carregando produtos...</p>
+
+            <p class="muted">
+              Carregando produtos...
+            </p>
+
           </div>
 
         </section>
 
-      </div>
+      </section>
 
 
       <!-- =====================================================
           8. ABA CUPONS
       ====================================================== -->
 
-      <section id="couponsSection" class="admin-grid" hidden>
+      <section
+        id="couponsSection"
+        class="admin-grid"
+        hidden
+      >
 
         <!-- FORMULÁRIO DE CUPONS -->
 
@@ -308,7 +583,10 @@
 
           <h2 id="couponFormTitle">Criar cupom</h2>
 
-          <input id="couponId" type="hidden">
+          <input
+            id="couponId"
+            type="hidden"
+          >
 
 
           <!-- DADOS DO CUPOM -->
@@ -325,6 +603,7 @@
             >
           </label>
 
+
           <label>
             Nome do influenciador
 
@@ -336,14 +615,23 @@
             >
           </label>
 
+
           <label>
             Tipo de desconto
 
             <select id="cDiscountType">
-              <option value="percentage">Porcentagem (%)</option>
-              <option value="fixed">Valor fixo (R$)</option>
+
+              <option value="percentage">
+                Porcentagem (%)
+              </option>
+
+              <option value="fixed">
+                Valor fixo (R$)
+              </option>
+
             </select>
           </label>
+
 
           <label>
             Desconto
@@ -357,6 +645,7 @@
               required
             >
           </label>
+
 
           <label>
             Comissão do influenciador (%)
@@ -372,6 +661,7 @@
             >
           </label>
 
+
           <label>
             Pedido mínimo (R$)
 
@@ -385,6 +675,7 @@
             >
           </label>
 
+
           <label>
             Desconto máximo (R$) — opcional
 
@@ -396,6 +687,7 @@
               placeholder="Sem limite"
             >
           </label>
+
 
           <label>
             Limite de utilizações — opcional
@@ -409,36 +701,52 @@
             >
           </label>
 
+
           <label>
             Validade — opcional
 
-            <input id="cExpiresAt" type="datetime-local">
+            <input
+              id="cExpiresAt"
+              type="datetime-local"
+            >
           </label>
+
 
           <label class="check-label">
-            <input id="cActive" type="checkbox" checked>
+
+            <input
+              id="cActive"
+              type="checkbox"
+              checked
+            >
+
             Cupom ativo
+
           </label>
 
 
-          <!-- =====================================================
-              9. REGRA DE APLICAÇÃO POR CATEGORIA
-          ====================================================== -->
+          <!-- REGRA DE APLICAÇÃO POR CATEGORIA -->
 
           <div class="coupon-product-rule">
 
             <h3>Onde o cupom poderá ser utilizado?</h3>
 
             <label class="check-label">
+
               <input
                 id="cApplyToAll"
                 type="checkbox"
                 checked
               >
+
               Aplicar a todas as categorias
+
             </label>
 
-            <div id="couponCategoryPicker" hidden>
+            <div
+              id="couponCategoryPicker"
+              hidden
+            >
 
               <p class="muted">
                 Selecione as categorias nas quais este cupom
@@ -452,7 +760,7 @@
           </div>
 
 
-          <!-- BOTÕES DO FORMULÁRIO DE CUPONS -->
+          <!-- BOTÕES DO FORMULÁRIO -->
 
           <div class="form-actions">
 
@@ -473,14 +781,18 @@
         </form>
 
 
-        <!-- LISTA DE CUPONS CADASTRADOS -->
+        <!-- LISTA DE CUPONS -->
 
         <section class="admin-panel products-panel">
 
           <h2>Cupons cadastrados</h2>
 
           <div id="adminCoupons">
-            <p class="muted">Carregando cupons...</p>
+
+            <p class="muted">
+              Carregando cupons...
+            </p>
+
           </div>
 
         </section>
@@ -489,10 +801,14 @@
 
 
       <!-- =====================================================
-          10. ABA PEDIDOS
+          9. ABA PEDIDOS
       ====================================================== -->
 
-      <section id="ordersSection" class="admin-panel" hidden>
+      <section
+        id="ordersSection"
+        class="admin-panel"
+        hidden
+      >
 
         <div class="section-heading">
 
@@ -520,22 +836,27 @@
             Filtrar por status
 
             <select id="orderStatusFilter">
+
               <option value="all">Todos os status</option>
               <option value="Novo">Novo</option>
               <option value="Em preparo">Em preparo</option>
               <option value="Saiu para entrega">Saiu para entrega</option>
               <option value="Finalizado">Finalizado</option>
               <option value="Cancelado">Cancelado</option>
+
             </select>
           </label>
+
 
           <label>
             Tipo de pedido
 
             <select id="orderTypeFilter">
+
               <option value="all">Todos os pedidos</option>
               <option value="normal">Pedidos normais</option>
               <option value="test">Pedidos de teste</option>
+
             </select>
           </label>
 
@@ -545,7 +866,11 @@
         <!-- LISTA DE PEDIDOS -->
 
         <div id="adminOrders">
-          <p class="muted">Carregando pedidos...</p>
+
+          <p class="muted">
+            Carregando pedidos...
+          </p>
+
         </div>
 
       </section>
@@ -556,13 +881,16 @@
 
 
   <!-- =====================================================
-      11. BIBLIOTECAS E ARQUIVOS JAVASCRIPT
+      10. BIBLIOTECAS E ARQUIVOS JAVASCRIPT
   ====================================================== -->
 
+  <!-- SUPABASE -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+  <!-- CONFIGURAÇÃO DO PROJETO -->
   <script src="bd-configs/config.js"></script>
 
+  <!-- LÓGICA DO PAINEL ADMINISTRATIVO -->
   <script src="bd-configs/admin.js"></script>
 
 </body>

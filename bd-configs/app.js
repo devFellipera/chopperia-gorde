@@ -949,4 +949,7 @@
 
   loadProducts();
 
+  console.log("✅ DeliveryGorde carregado com sucesso!");
+
+
 })();

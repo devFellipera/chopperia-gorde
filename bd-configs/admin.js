@@ -2026,6 +2026,6 @@ async function show() {
 
   session();
 
-  console.log("✅ ADMIN.JS carregado com sucesso!");
+  console.log("✅ DeliveryGorde carregado com sucesso!");
 
 })();

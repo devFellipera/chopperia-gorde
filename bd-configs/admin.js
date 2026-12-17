@@ -24,7 +24,6 @@
 
   const $ = id => document.getElementById(id);
 
-
   // =====================================================
   // 2. VARIÁVEIS GLOBAIS
   // =====================================================
@@ -34,15 +33,10 @@
   let orders = [];
 
   let selectedCategory = "all";
-
   let couponCategoryMap = new Map();
 
-  // Configuração das fotos dos produtos.
   const PRODUCT_IMAGE_BUCKET = "gorde-produtos";
   const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-
-  let selectedImageFile = null;
-  let previewObjectUrl = null;
 
   const ORDER_STATUSES = [
     "Novo",
@@ -52,6 +46,17 @@
     "Cancelado"
   ];
 
+  let selectedImageFile = null;
+  let previewObjectUrl = null;
+
+  let productsLoadSequence = 0;
+  let couponsLoadSequence = 0;
+  let ordersLoadSequence = 0;
+
+  let productSaving = false;
+  let couponSaving = false;
+
+  let dashboardPeriod = "today";
 
   // =====================================================
   // 3. FUNÇÕES AUXILIARES
@@ -72,7 +77,9 @@
   }
 
   function money(value) {
-    return Number(value || 0).toLocaleString("pt-BR", {
+    const number = Number(value || 0);
+
+    return number.toLocaleString("pt-BR", {
       style: "currency",
       currency: "BRL"
     });
@@ -113,9 +120,31 @@
     });
   }
 
+  function setButtonLoading(button, loading, text = "") {
+    if (!button) return;
+
+    if (loading) {
+      if (!button.dataset.originalText) {
+        button.dataset.originalText = button.textContent;
+      }
+
+      button.disabled = true;
+
+      if (text) {
+        button.textContent = text;
+      }
+    } else {
+      button.disabled = false;
+
+      if (button.dataset.originalText) {
+        button.textContent = button.dataset.originalText;
+        delete button.dataset.originalText;
+      }
+    }
+  }
 
   // =====================================================
-  // 3.1. FOTOS DOS PRODUTOS
+  // 4. FOTOS DOS PRODUTOS
   // =====================================================
 
   function clearImagePreview() {
@@ -158,21 +187,24 @@
 
     if (!allowedTypes.includes(file.type)) {
       msg("Formato inválido. Utilize JPG, PNG, WEBP ou GIF.");
+
       event.target.value = "";
       selectedImageFile = null;
+
       return;
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
       msg("A imagem deve ter no máximo 5 MB.");
+
       event.target.value = "";
       selectedImageFile = null;
+
       return;
     }
 
     selectedImageFile = file;
 
-    // A foto escolhida do dispositivo terá prioridade sobre a URL.
     if ($("pImage")) {
       $("pImage").value = "";
     }
@@ -180,6 +212,7 @@
     clearImagePreview();
 
     previewObjectUrl = URL.createObjectURL(file);
+
     showImagePreview(previewObjectUrl);
   }
 
@@ -201,8 +234,12 @@
       throw new Error("Formato de imagem não permitido.");
     }
 
-    // Nome único para evitar substituir fotos de outros produtos.
-    const uniqueId = typeof crypto !== "undefined" &&
+    if (file.size > MAX_IMAGE_SIZE) {
+      throw new Error("A imagem ultrapassa o limite de 5 MB.");
+    }
+
+    const uniqueId =
+      typeof crypto !== "undefined" &&
       typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -232,7 +269,6 @@
     return data.publicUrl;
   }
 
-  // Eventos dos campos de imagem.
   if ($("pImageFile")) {
     $("pImageFile").addEventListener(
       "change",
@@ -258,13 +294,10 @@
     });
   }
 
-
-    // =====================================================
-  // 4. SESSÃO E AUTORIZAÇÃO DO PAINEL ADMINISTRATIVO
+  // =====================================================
+  // 5. SESSÃO E AUTORIZAÇÃO ADMINISTRATIVA
   // =====================================================
 
-  // Login válido não significa acesso administrativo.
-  // O usuário precisa existir em public.store_admins.
   async function verifyAdminAccess() {
     if (!sb) {
       return {
@@ -279,7 +312,8 @@
     if (userError) {
       return {
         authorized: false,
-        error: "Não foi possível verificar sua sessão: " +
+        error:
+          "Não foi possível verificar sua sessão: " +
           userError.message
       };
     }
@@ -300,10 +334,7 @@
       .maybeSingle();
 
     if (adminError) {
-      console.error(
-        "Erro ao verificar administrador:",
-        adminError
-      );
+      console.error("Erro ao verificar administrador:", adminError);
 
       return {
         authorized: false,
@@ -328,31 +359,18 @@
     return { authorized: true };
   }
 
-
-  // =====================================================
-  // 4.1. EXIBIÇÃO DO LOGIN E DO PAINEL
-  // =====================================================
-
   function showLoginPanel() {
     const dashboardPanel = $("dashboard");
     const loginPanel = $("loginPanel");
 
     if (dashboardPanel) {
       dashboardPanel.hidden = true;
-    } else {
-      console.error("HTML: elemento #dashboard não encontrado.");
     }
 
     if (loginPanel) {
       loginPanel.hidden = false;
-    } else {
-      console.error("HTML: elemento #loginPanel não encontrado.");
     }
   }
-
-  // =====================================================
-  // 4.2. VERIFICAR SESSÃO
-  // =====================================================
 
   async function session() {
     showLoginPanel();
@@ -374,68 +392,57 @@
     }
   }
 
-  // =====================================================
-  // 4.3. LIBERAR PAINEL APÓS AUTORIZAÇÃO
-  // =====================================================
-
-async function show() {
-  // Mantém o painel escondido enquanto verifica a autorização.
-  showLoginPanel();
-
-  const access = await verifyAdminAccess();
-
-  if (!access.authorized) {
+  async function show() {
     showLoginPanel();
 
-    if (access.error) {
-      msg(access.error);
+    const access = await verifyAdminAccess();
+
+    if (!access.authorized) {
+      showLoginPanel();
+
+      if (access.error) {
+        msg(access.error);
+      }
+
+      return false;
     }
 
-    return false;
-  }
+    const loginPanel = $("loginPanel");
+    const dashboardPanel = $("dashboard");
 
-  const loginPanel = $("loginPanel");
-  const dashboardPanel = $("dashboard");
+    if (!loginPanel || !dashboardPanel) {
+      console.error("Estrutura HTML do painel não encontrada.");
 
-  if (!loginPanel || !dashboardPanel) {
-    console.error("Estrutura HTML do painel não encontrada.", {
-      loginPanel,
-      dashboardPanel
-    });
+      msg(
+        "Erro na estrutura do admin.html. " +
+        "Confira os IDs loginPanel e dashboard."
+      );
 
-    msg(
-      "Erro na estrutura do admin.html. " +
-      "Confira os IDs loginPanel e dashboard."
+      return false;
+    }
+
+    loginPanel.hidden = true;
+    dashboardPanel.hidden = false;
+
+    await Promise.all([
+      loadProducts(),
+      loadCoupons(),
+      loadOrders()
+    ]);
+
+    activateTab(
+      localStorage.getItem("gorde_admin_tab") || "dashboard",
+      false
     );
 
-    return false;
+    return true;
   }
 
-  loginPanel.hidden = true;
-  dashboardPanel.hidden = false;
-
-  // Carrega os dados sem misturar as funções.
-  await Promise.all([
-    loadProducts(),
-    loadCoupons(),
-    loadOrders()
-  ]);
-
-  // Abre a última aba utilizada ou o Dashboard.
-  activateTab(
-    localStorage.getItem("gorde_admin_tab") || "dashboard"
-  );
-
-  return true;
-}
-
-
-  
   // =====================================================
-  // 5. NAVEGAÇÃO ENTRE ABAS
+  // 6. NAVEGAÇÃO ENTRE ABAS
   // =====================================================
 
-  function activateTab(tab) {
+  function activateTab(tab, refreshOrders = true) {
     const validTabs = [
       "dashboard",
       "products",
@@ -447,7 +454,6 @@ async function show() {
       ? tab
       : "dashboard";
 
-    // Atualiza o botão selecionado.
     document.querySelectorAll("[data-tab]").forEach(button => {
       const isActive = button.dataset.tab === selectedTab;
 
@@ -455,7 +461,6 @@ async function show() {
       button.setAttribute("aria-selected", String(isActive));
     });
 
-    // Controla a exibição de cada seção.
     const sections = {
       dashboard: $("dashboardOverview"),
       products: $("productsSection"),
@@ -469,45 +474,50 @@ async function show() {
       }
     });
 
-    // Salva a aba selecionada.
     localStorage.setItem("gorde_admin_tab", selectedTab);
 
-    // Atualiza os pedidos ao entrar na aba.
-    if (selectedTab === "orders") {
+    if (selectedTab === "orders" && refreshOrders) {
       loadOrders();
     }
 
-    // Atualiza o Dashboard ao entrar nele.
     if (selectedTab === "dashboard") {
-      if (typeof renderDashboard === "function") {
-        renderDashboard();
-      }
+      renderDashboard();
     }
   }
 
-  // Eventos dos botões de navegação.
   document.querySelectorAll("[data-tab]").forEach(button => {
     button.addEventListener("click", () => {
       activateTab(button.dataset.tab);
     });
   });
 
-
-
   // =====================================================
-  // 6. GERENCIAMENTO DE PRODUTOS
+  // 7. PRODUTOS - CARREGAR
   // =====================================================
 
   async function loadProducts() {
     if (!sb) return;
 
+    const requestId = ++productsLoadSequence;
+
     const { data, error } = await sb
       .from("products")
-      .select("*")
+      .select(`
+        id,
+        name,
+        description,
+        category,
+        price,
+        image_url,
+        available
+      `)
       .order("category")
       .order("name");
 
+    if (requestId !== productsLoadSequence) return;
+
     if (error) {
+      console.error("Erro ao carregar produtos:", error);
       msg("Erro ao carregar produtos: " + error.message);
       return;
     }
@@ -518,8 +528,15 @@ async function show() {
     renderCouponCategoryOptions();
   }
 
+  // =====================================================
+  // 8. PRODUTOS - EXIBIR
+  // =====================================================
+
   function renderProducts() {
     const filter = $("categoryFilter");
+
+    if (!filter) return;
+
     const categoriesMap = new Map();
 
     products.forEach(product => {
@@ -535,7 +552,9 @@ async function show() {
     });
 
     const categories = [...categoriesMap.entries()]
-      .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+      .sort((a, b) =>
+        a[1].localeCompare(b[1], "pt-BR")
+      );
 
     if (
       selectedCategory !== "all" &&
@@ -557,17 +576,22 @@ async function show() {
   }
 
   function renderFilteredProducts() {
+    const container = $("adminProducts");
+
+    if (!container) return;
+
     const filtered = selectedCategory === "all"
       ? products
       : products.filter(product =>
           normalizeCategory(product.category) === selectedCategory
         );
 
-    $("adminProducts").innerHTML = filtered.length
+    container.innerHTML = filtered.length
       ? filtered.map(product => `
           <div class="admin-product">
             <div>
               <b>${esc(product.name)}</b>
+
               <small>
                 ${esc(product.category)}
                 · ${money(product.price)}
@@ -592,14 +616,16 @@ async function show() {
         `).join("")
       : '<p class="muted">Nenhum produto encontrado nesta categoria.</p>';
 
-    $("adminProducts").querySelectorAll("[data-edit-product]")
+    container.querySelectorAll("[data-edit-product]")
       .forEach(button => {
-        button.onclick = () => editProduct(button.dataset.editProduct);
+        button.onclick = () =>
+          editProduct(button.dataset.editProduct);
       });
 
-    $("adminProducts").querySelectorAll("[data-delete-product]")
+    container.querySelectorAll("[data-delete-product]")
       .forEach(button => {
-        button.onclick = () => deleteProduct(button.dataset.deleteProduct);
+        button.onclick = () =>
+          deleteProduct(button.dataset.deleteProduct);
       });
   }
 
@@ -611,15 +637,18 @@ async function show() {
     if (!product) return;
 
     clearImagePreview();
+
     selectedImageFile = null;
 
-    $("productId").value = product.id;
-    $("pName").value = product.name || "";
-    $("pCategory").value = product.category || "";
-    $("pPrice").value = product.price;
-    $("pDescription").value = product.description || "";
-    $("pImage").value = product.image_url || "";
-    $("pAvailable").checked = product.available;
+    if ($("productId")) $("productId").value = product.id;
+    if ($("pName")) $("pName").value = product.name || "";
+    if ($("pCategory")) $("pCategory").value = product.category || "";
+    if ($("pPrice")) $("pPrice").value = product.price;
+    if ($("pDescription")) {
+      $("pDescription").value = product.description || "";
+    }
+    if ($("pImage")) $("pImage").value = product.image_url || "";
+    if ($("pAvailable")) $("pAvailable").checked = product.available;
 
     if ($("pImageFile")) {
       $("pImageFile").value = "";
@@ -629,7 +658,9 @@ async function show() {
       showImagePreview(product.image_url);
     }
 
-    $("formTitle").textContent = "Editar produto";
+    if ($("formTitle")) {
+      $("formTitle").textContent = "Editar produto";
+    }
 
     window.scrollTo({
       top: 0,
@@ -638,10 +669,14 @@ async function show() {
   }
 
   function clearProductForm() {
-    $("productForm").reset();
+    const form = $("productForm");
 
-    $("productId").value = "";
-    $("pAvailable").checked = true;
+    if (!form) return;
+
+    form.reset();
+
+    if ($("productId")) $("productId").value = "";
+    if ($("pAvailable")) $("pAvailable").checked = true;
 
     selectedImageFile = null;
 
@@ -651,94 +686,104 @@ async function show() {
 
     clearImagePreview();
 
-    $("formTitle").textContent = "Adicionar produto";
+    if ($("formTitle")) {
+      $("formTitle").textContent = "Adicionar produto";
+    }
   }
 
-  $("clearForm").onclick = clearProductForm;
+  if ($("clearForm")) {
+    $("clearForm").addEventListener("click", clearProductForm);
+  }
 
-  $("categoryFilter").addEventListener("change", event => {
-    selectedCategory = event.target.value;
-    renderFilteredProducts();
-  });
+  if ($("categoryFilter")) {
+    $("categoryFilter").addEventListener("change", event => {
+      selectedCategory = event.target.value;
+      renderFilteredProducts();
+    });
+  }
 
   // =====================================================
-  // SALVAR PRODUTO COM FOTO DO DISPOSITIVO OU URL
+  // 9. PRODUTOS - SALVAR
   // =====================================================
 
-  $("productForm").onsubmit = async event => {
-    event.preventDefault();
+  if ($("productForm")) {
+    $("productForm").addEventListener("submit", async event => {
+      event.preventDefault();
 
-    if (!sb) return;
+      if (!sb || productSaving) return;
 
-    const row = {
-      name: $("pName").value.trim(),
-      category: $("pCategory").value.trim(),
-      price: Number($("pPrice").value),
-      description: $("pDescription").value.trim(),
-      image_url: $("pImage").value.trim() || null,
-      available: $("pAvailable").checked
-    };
+      const row = {
+        name: $("pName").value.trim(),
+        category: $("pCategory").value.trim(),
+        price: Number($("pPrice").value),
+        description: $("pDescription").value.trim(),
+        image_url: $("pImage").value.trim() || null,
+        available: $("pAvailable").checked
+      };
 
-    if (
-      !row.name ||
-      !row.category ||
-      !Number.isFinite(row.price) ||
-      row.price <= 0
-    ) {
-      msg("Preencha nome, categoria e preço válido.");
-      return;
-    }
-
-    const id = $("productId").value;
-    const button = $("productForm").querySelector('[type="submit"]');
-    const originalText = button.textContent;
-
-    button.disabled = true;
-
-    try {
-      // Se houver arquivo selecionado, envia primeiro ao Storage.
-      if (selectedImageFile) {
-        button.textContent = "ENVIANDO FOTO...";
-        row.image_url = await uploadProductImage(selectedImageFile);
-      }
-
-      button.textContent = "SALVANDO PRODUTO...";
-
-      const result = id
-        ? await sb.from("products")
-            .update(row)
-            .eq("id", id)
-            .select()
-            .maybeSingle()
-        : await sb.from("products")
-            .insert(row)
-            .select()
-            .single();
-
-      if (result.error) {
-        msg("Erro ao salvar: " + result.error.message);
+      if (
+        !row.name ||
+        !row.category ||
+        !Number.isFinite(row.price) ||
+        row.price <= 0
+      ) {
+        msg("Preencha nome, categoria e preço válido.");
         return;
       }
 
-      if (id && !result.data) {
-        msg("Nenhum produto foi atualizado. Verifique as permissões.");
-        return;
+      const id = $("productId").value;
+      const button = $("productForm").querySelector('[type="submit"]');
+
+      productSaving = true;
+      setButtonLoading(button, true, "SALVANDO...");
+
+      try {
+        if (selectedImageFile) {
+          if (button) button.textContent = "ENVIANDO FOTO...";
+
+          row.image_url = await uploadProductImage(selectedImageFile);
+        }
+
+        if (button) button.textContent = "SALVANDO PRODUTO...";
+
+        const result = id
+          ? await sb.from("products")
+              .update(row)
+              .eq("id", id)
+              .select("id")
+              .maybeSingle()
+          : await sb.from("products")
+              .insert(row)
+              .select("id")
+              .single();
+
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+
+        if (!result.data) {
+          throw new Error(
+            "Nenhum produto foi salvo. Verifique as permissões."
+          );
+        }
+
+        clearProductForm();
+
+        await loadProducts();
+
+        msg("Produto salvo com sucesso!");
+
+      } catch (error) {
+        console.error("Erro ao salvar produto:", error);
+
+        msg("Erro ao salvar produto: " + error.message);
+
+      } finally {
+        productSaving = false;
+        setButtonLoading(button, false);
       }
-
-      clearProductForm();
-
-      await loadProducts();
-
-      msg("Produto salvo com sucesso!");
-
-    } catch (error) {
-      console.error("Erro ao salvar produto:", error);
-      msg("Erro: " + error.message);
-    } finally {
-      button.disabled = false;
-      button.textContent = originalText;
-    }
-  };
+    });
+  }
 
   async function deleteProduct(id) {
     if (!sb || !confirm("Excluir este produto?")) return;
@@ -747,7 +792,7 @@ async function show() {
       .from("products")
       .delete()
       .eq("id", id)
-      .select();
+      .select("id");
 
     if (error) {
       msg("Erro ao excluir: " + error.message);
@@ -764,9 +809,8 @@ async function show() {
     msg("Produto excluído com sucesso!");
   }
 
-
   // =====================================================
-  // 7. CUPONS - SELEÇÃO DE CATEGORIAS
+  // 10. CUPONS - CATEGORIAS
   // =====================================================
 
   function getProductCategories() {
@@ -785,7 +829,9 @@ async function show() {
     });
 
     return [...categories.values()]
-      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+      .sort((a, b) =>
+        a.localeCompare(b, "pt-BR")
+      );
   }
 
   function renderCouponCategoryOptions(selectedCategories = []) {
@@ -831,32 +877,57 @@ async function show() {
     `).join("");
   }
 
-  $("cApplyToAll").addEventListener("change", () => {
-    renderCouponCategoryOptions();
-  });
-
+  if ($("cApplyToAll")) {
+    $("cApplyToAll").addEventListener("change", () => {
+      renderCouponCategoryOptions();
+    });
+  }
 
   // =====================================================
-  // 8. CUPONS - CARREGAR DO SUPABASE
+  // 11. CUPONS - CARREGAR
   // =====================================================
 
   async function loadCoupons() {
     if (!sb) return;
 
+    const requestId = ++couponsLoadSequence;
+
     const { data, error } = await sb
       .from("coupons")
-      .select("*")
+      .select(`
+        id,
+        code,
+        influencer_name,
+        discount_type,
+        discount_value,
+        commission_percent,
+        min_order,
+        max_discount,
+        usage_limit,
+        usage_count,
+        expires_at,
+        active,
+        apply_to_all,
+        created_at
+      `)
       .order("created_at", { ascending: false });
 
+    if (requestId !== couponsLoadSequence) return;
+
     if (error) {
-      $("adminCoupons").innerHTML = `
-        <p class="muted">
-          Não foi possível carregar os cupons.
-          Confira se executou o SQL.
-        </p>
-      `;
+      const container = $("adminCoupons");
+
+      if (container) {
+        container.innerHTML = `
+          <p class="muted">
+            Não foi possível carregar os cupons.
+            Confira se executou o SQL.
+          </p>
+        `;
+      }
 
       console.error("Erro ao carregar cupons:", error);
+
       return;
     }
 
@@ -866,16 +937,22 @@ async function show() {
       .from("coupon_categories")
       .select("coupon_id, category");
 
+    if (requestId !== couponsLoadSequence) return;
+
     if (linksError) {
-      $("adminCoupons").innerHTML = `
-        <p class="muted">
-          Cupons carregados, mas não foi possível carregar as categorias.
-          Confira a tabela coupon_categories e suas permissões.
-        </p>
-        <p class="muted">${esc(linksError.message)}</p>
-      `;
+      const container = $("adminCoupons");
+
+      if (container) {
+        container.innerHTML = `
+          <p class="muted">
+            Cupons carregados, mas não foi possível carregar as categorias.
+          </p>
+          <p class="muted">${esc(linksError.message)}</p>
+        `;
+      }
 
       console.error("Erro ao carregar categorias:", linksError);
+
       return;
     }
 
@@ -894,13 +971,16 @@ async function show() {
     renderCoupons();
   }
 
-
   // =====================================================
-  // 9. CUPONS - EXIBIR NA LISTA
+  // 12. CUPONS - EXIBIR
   // =====================================================
 
   function renderCoupons() {
-    $("adminCoupons").innerHTML = coupons.length
+    const container = $("adminCoupons");
+
+    if (!container) return;
+
+    container.innerHTML = coupons.length
       ? coupons.map(coupon => {
           const discount = coupon.discount_type === "percentage"
             ? `${Number(coupon.discount_value)}%`
@@ -974,25 +1054,27 @@ async function show() {
         }).join("")
       : '<p class="muted">Nenhum cupom cadastrado ainda.</p>';
 
-    $("adminCoupons").querySelectorAll("[data-edit-coupon]")
+    container.querySelectorAll("[data-edit-coupon]")
       .forEach(button => {
-        button.onclick = () => editCoupon(button.dataset.editCoupon);
+        button.onclick = () =>
+          editCoupon(button.dataset.editCoupon);
       });
 
-    $("adminCoupons").querySelectorAll("[data-toggle-coupon]")
+    container.querySelectorAll("[data-toggle-coupon]")
       .forEach(button => {
-        button.onclick = () => toggleCoupon(button.dataset.toggleCoupon);
+        button.onclick = () =>
+          toggleCoupon(button.dataset.toggleCoupon);
       });
 
-    $("adminCoupons").querySelectorAll("[data-delete-coupon]")
+    container.querySelectorAll("[data-delete-coupon]")
       .forEach(button => {
-        button.onclick = () => deleteCoupon(button.dataset.deleteCoupon);
+        button.onclick = () =>
+          deleteCoupon(button.dataset.deleteCoupon);
       });
   }
 
-
   // =====================================================
-  // 10. CUPONS - EDITAR
+  // 13. CUPONS - EDITAR
   // =====================================================
 
   function editCoupon(id) {
@@ -1030,13 +1112,16 @@ async function show() {
     });
   }
 
-
   // =====================================================
-  // 11. CUPONS - LIMPAR FORMULÁRIO
+  // 14. CUPONS - LIMPAR
   // =====================================================
 
   function clearCouponForm() {
-    $("couponForm").reset();
+    const form = $("couponForm");
+
+    if (!form) return;
+
+    form.reset();
 
     $("couponId").value = "";
 
@@ -1053,222 +1138,225 @@ async function show() {
     $("couponFormTitle").textContent = "Criar cupom";
   }
 
-  $("clearCouponForm").onclick = clearCouponForm;
-
+  if ($("clearCouponForm")) {
+    $("clearCouponForm").addEventListener("click", clearCouponForm);
+  }
 
   // =====================================================
-  // 12. CUPONS - SALVAR E ATUALIZAR
+  // 15. CUPONS - SALVAR
   // =====================================================
 
-  $("couponForm").onsubmit = async event => {
-    event.preventDefault();
+  if ($("couponForm")) {
+    $("couponForm").addEventListener("submit", async event => {
+      event.preventDefault();
 
-    if (!sb) return;
+      if (!sb || couponSaving) return;
 
-    const code = $("cCode").value.trim().toUpperCase();
-    const influencer = $("cInfluencer").value.trim();
-    const discountType = $("cDiscountType").value;
-    const discountValue = Number($("cDiscountValue").value);
-    const commission = Number($("cCommission").value);
-    const minOrder = Number($("cMinOrder").value);
+      const code = $("cCode").value.trim().toUpperCase();
+      const influencer = $("cInfluencer").value.trim();
+      const discountType = $("cDiscountType").value;
+      const discountValue = Number($("cDiscountValue").value);
+      const commission = Number($("cCommission").value);
+      const minOrder = Number($("cMinOrder").value);
 
-    const maxDiscount = $("cMaxDiscount").value === ""
-      ? null
-      : Number($("cMaxDiscount").value);
+      const maxDiscount = $("cMaxDiscount").value === ""
+        ? null
+        : Number($("cMaxDiscount").value);
 
-    const usageLimit = $("cUsageLimit").value === ""
-      ? null
-      : Number($("cUsageLimit").value);
+      const usageLimit = $("cUsageLimit").value === ""
+        ? null
+        : Number($("cUsageLimit").value);
 
-    const expiresInput = $("cExpiresAt").value;
+      const expiresInput = $("cExpiresAt").value;
+      const applyToAll = $("cApplyToAll").checked;
 
-    const applyToAll = $("cApplyToAll").checked;
+      const selectedCategories = [
+        ...document.querySelectorAll(
+          "#couponCategoriesList .coupon-category-option:checked"
+        )
+      ].map(input => input.value.trim());
 
-    const selectedCategories = [
-      ...document.querySelectorAll(
-        "#couponCategoriesList .coupon-category-option:checked"
-      )
-    ].map(input => input.value.trim());
-
-    if (!code || !influencer) {
-      msg("Informe o código e o nome do influenciador.");
-      return;
-    }
-
-    if (!Number.isFinite(discountValue) || discountValue <= 0) {
-      msg("Informe um desconto válido.");
-      return;
-    }
-
-    if (
-      discountType !== "percentage" &&
-      discountType !== "fixed"
-    ) {
-      msg("Tipo de desconto inválido.");
-      return;
-    }
-
-    if (
-      discountType === "percentage" &&
-      discountValue > 100
-    ) {
-      msg("O desconto percentual não pode ultrapassar 100%.");
-      return;
-    }
-
-    if (
-      !Number.isFinite(commission) ||
-      commission < 0 ||
-      commission > 100
-    ) {
-      msg("A comissão deve ficar entre 0% e 100%.");
-      return;
-    }
-
-    if (!Number.isFinite(minOrder) || minOrder < 0) {
-      msg("Informe um pedido mínimo válido.");
-      return;
-    }
-
-    if (
-      maxDiscount !== null &&
-      (!Number.isFinite(maxDiscount) || maxDiscount <= 0)
-    ) {
-      msg("O desconto máximo precisa ser maior que zero.");
-      return;
-    }
-
-    if (
-      usageLimit !== null &&
-      (!Number.isInteger(usageLimit) || usageLimit < 1)
-    ) {
-      msg("O limite de utilizações deve ser um número inteiro maior que zero.");
-      return;
-    }
-
-    let expiresAt = null;
-
-    if (expiresInput) {
-      const date = new Date(expiresInput);
-
-      if (Number.isNaN(date.getTime())) {
-        msg("A data de validade é inválida.");
+      if (!code || !influencer) {
+        msg("Informe o código e o nome do influenciador.");
         return;
       }
 
-      expiresAt = date.toISOString();
-    }
-
-    if (!applyToAll && selectedCategories.length === 0) {
-      msg("Selecione pelo menos uma categoria para este cupom.");
-      return;
-    }
-
-    const row = {
-      code,
-      influencer_name: influencer,
-      discount_type: discountType,
-      discount_value: discountValue,
-      commission_percent: commission,
-      min_order: minOrder,
-      max_discount: maxDiscount,
-      usage_limit: usageLimit,
-      expires_at: expiresAt,
-      active: $("cActive").checked,
-      apply_to_all: applyToAll
-    };
-
-    const id = $("couponId").value;
-
-    const button = $("couponForm").querySelector('[type="submit"]');
-
-    button.disabled = true;
-
-    try {
-      const result = id
-        ? await sb.from("coupons")
-            .update(row)
-            .eq("id", id)
-            .select()
-            .maybeSingle()
-        : await sb.from("coupons")
-            .insert(row)
-            .select()
-            .single();
-
-      if (result.error) {
-        if (result.error.code === "23505") {
-          msg("Esse código já está cadastrado. Escolha outro.");
-        } else {
-          msg("Erro ao salvar cupom: " + result.error.message);
-        }
-
+      if (!Number.isFinite(discountValue) || discountValue <= 0) {
+        msg("Informe um desconto válido.");
         return;
       }
 
-      if (!result.data) {
-        msg("Nenhum cupom foi salvo ou atualizado. Verifique as permissões.");
+      if (
+        discountType !== "percentage" &&
+        discountType !== "fixed"
+      ) {
+        msg("Tipo de desconto inválido.");
         return;
       }
 
-      const savedCoupon = result.data;
-      const couponId = savedCoupon.id;
-
-      const { error: deleteCategoriesError } = await sb
-        .from("coupon_categories")
-        .delete()
-        .eq("coupon_id", couponId);
-
-      if (deleteCategoriesError) {
-        msg(
-          "O cupom foi salvo, mas não foi possível atualizar as categorias: " +
-          deleteCategoriesError.message
-        );
-
-        await loadCoupons();
+      if (
+        discountType === "percentage" &&
+        discountValue > 100
+      ) {
+        msg("O desconto percentual não pode ultrapassar 100%.");
         return;
       }
 
-      if (!applyToAll) {
-        const links = selectedCategories.map(category => ({
-          coupon_id: couponId,
-          category
-        }));
+      if (
+        !Number.isFinite(commission) ||
+        commission < 0 ||
+        commission > 100
+      ) {
+        msg("A comissão deve ficar entre 0% e 100%.");
+        return;
+      }
 
-        const { error: insertCategoriesError } = await sb
-          .from("coupon_categories")
-          .insert(links);
+      if (!Number.isFinite(minOrder) || minOrder < 0) {
+        msg("Informe um pedido mínimo válido.");
+        return;
+      }
 
-        if (insertCategoriesError) {
-          msg(
-            "O cupom foi salvo, mas houve erro ao vincular as categorias: " +
-            insertCategoriesError.message
-          );
+      if (
+        maxDiscount !== null &&
+        (!Number.isFinite(maxDiscount) || maxDiscount <= 0)
+      ) {
+        msg("O desconto máximo precisa ser maior que zero.");
+        return;
+      }
 
-          await loadCoupons();
+      if (
+        usageLimit !== null &&
+        (!Number.isInteger(usageLimit) || usageLimit < 1)
+      ) {
+        msg("O limite de utilizações deve ser um número inteiro maior que zero.");
+        return;
+      }
+
+      let expiresAt = null;
+
+      if (expiresInput) {
+        const date = new Date(expiresInput);
+
+        if (Number.isNaN(date.getTime())) {
+          msg("A data de validade é inválida.");
           return;
         }
+
+        expiresAt = date.toISOString();
       }
 
-      clearCouponForm();
+      if (!applyToAll && selectedCategories.length === 0) {
+        msg("Selecione pelo menos uma categoria para este cupom.");
+        return;
+      }
 
-      await loadCoupons();
+      const row = {
+        code,
+        influencer_name: influencer,
+        discount_type: discountType,
+        discount_value: discountValue,
+        commission_percent: commission,
+        min_order: minOrder,
+        max_discount: maxDiscount,
+        usage_limit: usageLimit,
+        expires_at: expiresAt,
+        active: $("cActive").checked,
+        apply_to_all: applyToAll
+      };
 
-      msg("Cupom salvo com sucesso!");
+      const id = $("couponId").value;
+      const button = $("couponForm").querySelector('[type="submit"]');
 
-    } catch (error) {
-      msg("Erro ao salvar cupom: " + error.message);
-    } finally {
-      button.disabled = false;
-    }
-  };
+      couponSaving = true;
+      setButtonLoading(button, true, "SALVANDO CUPOM...");
 
+      try {
+        const result = id
+          ? await sb.from("coupons")
+              .update(row)
+              .eq("id", id)
+              .select()
+              .maybeSingle()
+          : await sb.from("coupons")
+              .insert(row)
+              .select()
+              .single();
+
+        if (result.error) {
+          if (result.error.code === "23505") {
+            throw new Error(
+              "Esse código já está cadastrado. Escolha outro."
+            );
+          }
+
+          throw new Error(result.error.message);
+        }
+
+        if (!result.data) {
+          throw new Error(
+            "Nenhum cupom foi salvo ou atualizado. Verifique as permissões."
+          );
+        }
+
+        const couponId = result.data.id;
+
+        const { error: deleteError } = await sb
+          .from("coupon_categories")
+          .delete()
+          .eq("coupon_id", couponId);
+
+        if (deleteError) {
+          throw new Error(
+            "Cupom salvo, mas não foi possível atualizar as categorias: " +
+            deleteError.message
+          );
+        }
+
+        if (!applyToAll) {
+          const links = selectedCategories.map(category => ({
+            coupon_id: couponId,
+            category
+          }));
+
+          const { error: insertError } = await sb
+            .from("coupon_categories")
+            .insert(links);
+
+          if (insertError) {
+            throw new Error(
+              "Cupom salvo, mas houve erro ao vincular as categorias: " +
+              insertError.message
+            );
+          }
+        }
+
+        clearCouponForm();
+
+        await loadCoupons();
+
+        msg("Cupom salvo com sucesso!");
+
+      } catch (error) {
+        console.error("Erro ao salvar cupom:", error);
+
+        msg("Erro ao salvar cupom: " + error.message);
+
+        await loadCoupons();
+
+      } finally {
+        couponSaving = false;
+        setButtonLoading(button, false);
+      }
+    });
+  }
 
   // =====================================================
-  // 13. CUPONS - ATIVAR E DESATIVAR
+  // 16. CUPONS - ATIVAR E DESATIVAR
   // =====================================================
 
   async function toggleCoupon(id) {
+    if (!sb) return;
+
     const coupon = coupons.find(item =>
       String(item.id) === String(id)
     );
@@ -1296,12 +1384,13 @@ async function show() {
     msg(`Cupom ${coupon.active ? "desativado" : "ativado"} com sucesso!`);
   }
 
-
   // =====================================================
-  // 14. CUPONS - EXCLUIR
+  // 17. CUPONS - EXCLUIR
   // =====================================================
 
   async function deleteCoupon(id) {
+    if (!sb) return;
+
     const coupon = coupons.find(item =>
       String(item.id) === String(id)
     );
@@ -1316,7 +1405,7 @@ async function show() {
       .from("coupons")
       .delete()
       .eq("id", id)
-      .select();
+      .select("id");
 
     if (error) {
       msg("Erro ao excluir cupom: " + error.message);
@@ -1333,58 +1422,78 @@ async function show() {
     msg("Cupom excluído com sucesso!");
   }
 
-
   // =====================================================
-  // 15. PEDIDOS - CARREGAR
+  // 18. PEDIDOS - CARREGAR
   // =====================================================
 
- async function loadOrders() {
-  if (!sb) return;
+  async function loadOrders() {
+    if (!sb) return;
 
-  const container = $("adminOrders");
-
-  if (container) {
-    container.innerHTML =
-      '<p class="muted">Carregando pedidos...</p>';
-  }
-
-  const { data, error } = await sb
-    .from("orders")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("Erro ao carregar pedidos:", error);
+    const requestId = ++ordersLoadSequence;
+    const container = $("adminOrders");
 
     if (container) {
-      container.innerHTML = `
-        <p class="muted">
-          Não foi possível carregar os pedidos.
-          Verifique as permissões da tabela orders.
-        </p>
-        <p class="muted">${esc(error.message)}</p>
-      `;
+      container.innerHTML =
+        '<p class="muted">Carregando pedidos...</p>';
     }
 
-    return;
+    const { data, error } = await sb
+      .from("orders")
+      .select(`
+        id,
+        order_number,
+        month_key,
+        created_at,
+        status,
+        is_test,
+        customer_name,
+        customer_address,
+        payment_method,
+        items,
+        subtotal,
+        discount,
+        coupon_code,
+        delivery_fee,
+        total,
+        notes
+      `)
+      .order("created_at", { ascending: false });
+
+    if (requestId !== ordersLoadSequence) return;
+
+    if (error) {
+      console.error("Erro ao carregar pedidos:", error);
+
+      if (container) {
+        container.innerHTML = `
+          <p class="muted">
+            Não foi possível carregar os pedidos.
+            Verifique as permissões da tabela orders.
+          </p>
+          <p class="muted">${esc(error.message)}</p>
+        `;
+      }
+
+      return;
+    }
+
+    orders = data || [];
+
+    renderOrders();
+    renderDashboard();
   }
 
-  // Atualiza a variável global com os pedidos recebidos.
-  orders = data || [];
-
-  // Atualiza a lista de pedidos e o Dashboard.
-  renderOrders();
-  renderDashboard();
-}
-
-
   // =====================================================
-  // 16. PEDIDOS - EXIBIR
+  // 19. PEDIDOS - EXIBIR
   // =====================================================
 
   function renderOrders() {
-    const statusFilter = $("orderStatusFilter").value;
-    const typeFilter = $("orderTypeFilter").value;
+    const container = $("adminOrders");
+
+    if (!container) return;
+
+    const statusFilter = $("orderStatusFilter")?.value || "all";
+    const typeFilter = $("orderTypeFilter")?.value || "all";
 
     let filtered = [...orders];
 
@@ -1403,7 +1512,7 @@ async function show() {
     }
 
     if (!filtered.length) {
-      $("adminOrders").innerHTML = `
+      container.innerHTML = `
         <p class="muted">
           Nenhum pedido encontrado com esses filtros.
         </p>
@@ -1412,7 +1521,7 @@ async function show() {
       return;
     }
 
-    $("adminOrders").innerHTML = filtered.map(order => {
+    container.innerHTML = filtered.map(order => {
       const items = Array.isArray(order.items)
         ? order.items
         : [];
@@ -1536,8 +1645,7 @@ async function show() {
       `;
     }).join("");
 
-    $("adminOrders")
-      .querySelectorAll("[data-order-status]")
+    container.querySelectorAll("[data-order-status]")
       .forEach(select => {
         select.addEventListener("change", () => {
           updateOrderStatus(
@@ -1549,13 +1657,12 @@ async function show() {
       });
   }
 
-
   // =====================================================
-  // 17. PEDIDOS - ATUALIZAR STATUS
+  // 20. PEDIDOS - ATUALIZAR STATUS
   // =====================================================
 
   async function updateOrderStatus(id, newStatus, select) {
-    if (!sb) return;
+    if (!sb || !select) return;
 
     if (!ORDER_STATUSES.includes(newStatus)) {
       msg("Status inválido.");
@@ -1577,44 +1684,54 @@ async function show() {
 
     select.disabled = true;
 
-    const { data, error } = await sb
-      .from("orders")
-      .update({ status: newStatus })
-      .eq("id", id)
-      .select()
-      .maybeSingle();
+    try {
+      const { data, error } = await sb
+        .from("orders")
+        .update({ status: newStatus })
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
 
-    if (error) {
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (!data) {
+        throw new Error(
+          "Nenhum pedido foi atualizado. Verifique as permissões."
+        );
+      }
+
+      await loadOrders();
+
+      msg(
+        `Pedido #${order.order_number} atualizado para "${newStatus}".`
+      );
+
+    } catch (error) {
       console.error("Erro ao atualizar pedido:", error);
 
       msg("Não foi possível atualizar o pedido: " + error.message);
 
       await loadOrders();
-      return;
     }
-
-    if (!data) {
-      msg("Nenhum pedido foi atualizado. Verifique as permissões.");
-
-      await loadOrders();
-      return;
-    }
-
-    await loadOrders();
-
-    msg(`Pedido #${order.order_number} atualizado para "${newStatus}".`);
   }
 
-  $("refreshOrders").onclick = loadOrders;
+  if ($("refreshOrders")) {
+    $("refreshOrders").addEventListener("click", loadOrders);
+  }
 
-  $("orderStatusFilter").addEventListener("change", renderOrders);
-  $("orderTypeFilter").addEventListener("change", renderOrders);
+  if ($("orderStatusFilter")) {
+    $("orderStatusFilter").addEventListener("change", renderOrders);
+  }
 
-    // =====================================================
-  // 17.1. DASHBOARD - INDICADORES E RELATÓRIOS
+  if ($("orderTypeFilter")) {
+    $("orderTypeFilter").addEventListener("change", renderOrders);
+  }
+
   // =====================================================
-
-  let dashboardPeriod = "today";
+  // 21. DASHBOARD - PERÍODO
+  // =====================================================
 
   function getDashboardPeriodOrders() {
     const now = new Date();
@@ -1643,26 +1760,27 @@ async function show() {
     });
   }
 
+  // =====================================================
+  // 22. DASHBOARD - INDICADORES
+  // =====================================================
+
   function renderDashboard() {
     const revenueElement = $("dashRevenue");
     const ordersElement = $("dashOrders");
     const averageElement = $("dashAverage");
     const activeElement = $("dashActive");
 
-    // Se o HTML não tiver os elementos do Dashboard, não interrompe o admin.
     if (
       !revenueElement ||
       !ordersElement ||
       !averageElement ||
       !activeElement
     ) {
-      console.warn("Dashboard: confira os IDs dos indicadores no admin.html.");
       return;
     }
 
     const periodOrders = getDashboardPeriodOrders();
 
-    // Pedidos cancelados não entram no faturamento.
     const validOrders = periodOrders.filter(order =>
       order.status !== "Cancelado"
     );
@@ -1675,7 +1793,6 @@ async function show() {
     const salesCount = validOrders.length;
     const average = salesCount ? revenue / salesCount : 0;
 
-    // Pedidos ativos representam a fila atual, independentemente do período.
     const active = orders.filter(order =>
       !order.is_test &&
       ["Novo", "Em preparo", "Saiu para entrega"].includes(order.status)
@@ -1692,19 +1809,19 @@ async function show() {
     renderDashboardStatuses(periodOrders);
   }
 
-  // -----------------------------------------------------
-  // GRÁFICO DE VENDAS
-  // -----------------------------------------------------
+  // =====================================================
+  // 23. DASHBOARD - GRÁFICO
+  // =====================================================
 
   function renderDashboardChart(periodOrders) {
     const container = $("dashChart");
+
     if (!container) return;
 
     const now = new Date();
     const buckets = [];
 
     if (dashboardPeriod === "today") {
-      // Vendas agrupadas por hora, em intervalos de 3 horas.
       for (let hour = 0; hour < 24; hour += 3) {
         buckets.push({
           label: `${String(hour).padStart(2, "0")}h`,
@@ -1717,6 +1834,7 @@ async function show() {
       periodOrders.forEach(order => {
         const date = new Date(order.created_at);
         const hour = date.getHours();
+
         const bucket = buckets.find(item =>
           hour >= item.start && hour < item.end
         );
@@ -1725,11 +1843,13 @@ async function show() {
           bucket.value += Number(order.total || 0);
         }
       });
+
     } else {
       const days = dashboardPeriod === "7" ? 7 : 30;
 
       for (let i = days - 1; i >= 0; i--) {
         const date = new Date(now);
+
         date.setDate(date.getDate() - i);
         date.setHours(0, 0, 0, 0);
 
@@ -1745,12 +1865,15 @@ async function show() {
 
       periodOrders.forEach(order => {
         const date = new Date(order.created_at);
+
+        const dateKey = new Date(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate()
+        ).toDateString();
+
         const bucket = buckets.find(item =>
-          item.dateKey === new Date(
-            date.getFullYear(),
-            date.getMonth(),
-            date.getDate()
-          ).toDateString()
+          item.dateKey === dateKey
         );
 
         if (bucket) {
@@ -1773,9 +1896,10 @@ async function show() {
           );
 
           return `
-            <div class="dashboard-chart-column"
-                 title="${esc(bucket.label)}: ${money(bucket.value)}">
-
+            <div
+              class="dashboard-chart-column"
+              title="${esc(bucket.label)}: ${money(bucket.value)}"
+            >
               <div class="dashboard-chart-value">
                 ${bucket.value > 0 ? money(bucket.value) : ""}
               </div>
@@ -1795,18 +1919,21 @@ async function show() {
     `;
   }
 
-  // -----------------------------------------------------
-  // PRODUTOS MAIS VENDIDOS
-  // -----------------------------------------------------
+  // =====================================================
+  // 24. DASHBOARD - PRODUTOS MAIS VENDIDOS
+  // =====================================================
 
   function renderDashboardTopProducts(periodOrders) {
     const container = $("dashTopProducts");
+
     if (!container) return;
 
     const ranking = new Map();
 
     periodOrders.forEach(order => {
-      const items = Array.isArray(order.items) ? order.items : [];
+      const items = Array.isArray(order.items)
+        ? order.items
+        : [];
 
       items.forEach(item => {
         const name = String(item.name || "Produto sem nome");
@@ -1821,7 +1948,9 @@ async function show() {
         }
 
         const product = ranking.get(name);
+
         product.quantity += quantity;
+
         product.total +=
           Number(item.price || 0) * quantity;
       });
@@ -1845,12 +1974,13 @@ async function show() {
       : '<p class="muted">Nenhuma venda de produtos neste período.</p>';
   }
 
-  // -----------------------------------------------------
-  // PEDIDOS RECENTES
-  // -----------------------------------------------------
+  // =====================================================
+  // 25. DASHBOARD - PEDIDOS RECENTES
+  // =====================================================
 
   function renderDashboardRecentOrders(periodOrders) {
     const container = $("dashRecentOrders");
+
     if (!container) return;
 
     const recent = [...periodOrders]
@@ -1864,6 +1994,7 @@ async function show() {
           <div class="dashboard-list-item">
             <div>
               <b>Pedido #${esc(order.order_number)}</b>
+
               <small>
                 ${esc(order.customer_name || "Cliente não informado")}
                 · ${formatDate(order.created_at)}
@@ -1879,12 +2010,13 @@ async function show() {
       : '<p class="muted">Nenhum pedido neste período.</p>';
   }
 
-  // -----------------------------------------------------
-  // PEDIDOS POR STATUS
-  // -----------------------------------------------------
+  // =====================================================
+  // 26. DASHBOARD - PEDIDOS POR STATUS
+  // =====================================================
 
   function renderDashboardStatuses(periodOrders) {
     const container = $("dashStatusList");
+
     if (!container) return;
 
     const counts = ORDER_STATUSES.map(status => ({
@@ -1902,9 +2034,9 @@ async function show() {
     `).join("");
   }
 
-  // -----------------------------------------------------
-  // 17.1 FILTROS DE PERÍODO DO DASHBOARD
-  // -----------------------------------------------------
+  // =====================================================
+  // 27. DASHBOARD - FILTROS DE PERÍODO
+  // =====================================================
 
   document.querySelectorAll("[data-dashboard-period]")
     .forEach(button => {
@@ -1927,105 +2059,122 @@ async function show() {
       });
     });
 
-// Atualizar Dashboard manualmente.
-    if ($("refreshDashboard")) {
-      $("refreshDashboard").addEventListener("click", async () => {
-        const button = $("refreshDashboard");
-
-        button.disabled = true;
-
-        try {
-          await loadOrders();
-          msg("Dashboard atualizado.");
-        } catch (error) {
-          console.error("Erro ao atualizar Dashboard:", error);
-          msg("Não foi possível atualizar o Dashboard.");
-        } finally {
-          button.disabled = false;
-        }
-      });
-    }
-  
-
-
-    // =====================================================
-  // 18. LOGIN
+  // =====================================================
+  // 28. DASHBOARD - ATUALIZAR
   // =====================================================
 
-  $("loginForm").onsubmit = async event => {
-    event.preventDefault();
+  if ($("refreshDashboard")) {
+    $("refreshDashboard").addEventListener("click", async () => {
+      const button = $("refreshDashboard");
 
-    if (!sb) {
-      msg("Confira a configuração do Supabase.");
-      return;
-    }
+      setButtonLoading(button, true, "ATUALIZANDO...");
 
-    const button = $("loginForm").querySelector(
-      '[type="submit"]'
-    );
+      try {
+        await loadOrders();
 
-    const originalText = button?.textContent;
+        msg("Dashboard atualizado.");
 
-    if (button) {
-      button.disabled = true;
-      button.textContent = "VERIFICANDO...";
-    }
+      } catch (error) {
+        console.error("Erro ao atualizar Dashboard:", error);
 
-    try {
-      const { error } = await sb.auth.signInWithPassword({
-        email: $("email").value.trim(),
-        password: $("password").value
-      });
+        msg("Não foi possível atualizar o Dashboard.");
 
-      if (error) {
-        showLoginPanel();
-        msg("Erro no login: " + error.message);
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
+  }
+
+  // =====================================================
+  // 29. LOGIN
+  // =====================================================
+
+  if ($("loginForm")) {
+    $("loginForm").addEventListener("submit", async event => {
+      event.preventDefault();
+
+      if (!sb) {
+        msg("Confira a configuração do Supabase.");
         return;
       }
 
-      // A função show() verifica store_admins antes de liberar.
-      await show();
+      const button = $("loginForm").querySelector(
+        '[type="submit"]'
+      );
 
-    } catch (error) {
-      console.error("Erro no login:", error);
-      showLoginPanel();
-      msg("Não foi possível realizar o login: " + error.message);
+      setButtonLoading(button, true, "VERIFICANDO...");
 
-    } finally {
-      if (button) {
-        button.disabled = false;
-        button.textContent = originalText;
+      try {
+        const { error } = await sb.auth.signInWithPassword({
+          email: $("email").value.trim(),
+          password: $("password").value
+        });
+
+        if (error) {
+          showLoginPanel();
+
+          msg("Erro no login: " + error.message);
+
+          return;
+        }
+
+        await show();
+
+      } catch (error) {
+        console.error("Erro no login:", error);
+
+        showLoginPanel();
+
+        msg("Não foi possível realizar o login: " + error.message);
+
+      } finally {
+        setButtonLoading(button, false);
       }
-    }
-  };
-
-
-    // =====================================================
-  // 19. LOGOUT
-  // =====================================================
-
-  $("logout").onclick = async () => {
-    if (!sb) return;
-
-    const { error } = await sb.auth.signOut();
-
-    if (error) {
-      msg(error.message);
-      return;
-    }
-
-    showLoginPanel();
-  };
+    });
+  }
 
   // =====================================================
-  // 20. INICIALIZAÇÃO
+  // 30. LOGOUT
   // =====================================================
 
-  // O painel começa bloqueado até a verificação da sessão.
+  if ($("logout")) {
+    $("logout").addEventListener("click", async () => {
+      if (!sb) return;
+
+      const button = $("logout");
+
+      setButtonLoading(button, true, "SAINDO...");
+
+      try {
+        const { error } = await sb.auth.signOut();
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        products = [];
+        coupons = [];
+        orders = [];
+
+        showLoginPanel();
+
+      } catch (error) {
+        msg("Erro ao sair: " + error.message);
+
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
+  }
+
+  // =====================================================
+  // 31. INICIALIZAÇÃO
+  // =====================================================
+
   showLoginPanel();
 
   session();
 
-  console.log("✅ DeliveryGorde carregado com sucesso!");
+  console.log("✅ Delivery Gorde Admin carregado.");
 
 })();

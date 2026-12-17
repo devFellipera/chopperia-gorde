@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -7,6 +8,7 @@
 
   const cfg = window.GORDE_CONFIG || {};
   const STORAGE_KEY = "gorde_delivery_state";
+  const MAX_CART_ITEMS = 10;
 
   const valid =
     typeof cfg.supabaseUrl === "string" &&
@@ -24,6 +26,8 @@
 
   const $ = id => document.getElementById(id);
 
+  let checkoutInProgress = false;
+
   let products = [];
   let cart = [];
   let category = "Todos";
@@ -33,6 +37,7 @@
   let appliedCoupon = null;
   let savedCouponCode = "";
   let couponRequest = 0;
+  let productsLoadRequest = 0;
 
   // ==========================================
   // FUNÇÕES GERAIS
@@ -62,8 +67,13 @@
     );
   }
 
-  // Dados enviados para validate_coupon.
-  // A função SQL espera product_id e quantity.
+  function getCartCount() {
+    return cart.reduce(
+      (total, item) => total + item.quantity,
+      0
+    );
+  }
+
   function getCouponItems() {
     return cart.map(item => ({
       product_id: Number(item.id),
@@ -142,6 +152,8 @@
   // ==========================================
 
   function restoreCart() {
+    let restoredCount = 0;
+
     cart = savedCart
       .map(savedItem => {
         const product = products.find(
@@ -150,10 +162,17 @@
 
         if (!product) return null;
 
-        const quantity = Math.max(
+        let quantity = Math.max(
           1,
           Math.floor(Number(savedItem.quantity) || 1)
         );
+
+        const remaining = MAX_CART_ITEMS - restoredCount;
+
+        if (remaining <= 0) return null;
+
+        quantity = Math.min(quantity, remaining);
+        restoredCount += quantity;
 
         return {
           ...product,
@@ -227,7 +246,9 @@
     }
 
     if (!cart.length) {
+      couponRequest++;
       appliedCoupon = null;
+      savedCouponCode = "";
 
       showCouponMessage(
         "Adicione produtos antes de aplicar o cupom.",
@@ -249,7 +270,9 @@
         item.quantity <= 0
       )
     ) {
+      couponRequest++;
       appliedCoupon = null;
+      savedCouponCode = "";
 
       showCouponMessage(
         "Não foi possível identificar os produtos do carrinho.",
@@ -281,7 +304,6 @@
         }
       );
 
-      // Ignora respostas de tentativas antigas
       if (requestId !== couponRequest) {
         return false;
       }
@@ -305,8 +327,6 @@
         renderCart();
         return false;
       }
-
-      console.log("Resultado da validação:", data);
 
       if (!data || data.valid !== true) {
         appliedCoupon = null;
@@ -389,12 +409,14 @@
   // ==========================================
 
   function revalidateAppliedCoupon() {
-    if (!appliedCoupon) return;
+    const code = appliedCoupon?.code;
 
-    const code = appliedCoupon.code;
+    // Invalida qualquer consulta anterior
+    couponRequest++;
+
+    if (!code) return;
 
     if (!cart.length) {
-      couponRequest++;
       appliedCoupon = null;
       savedCouponCode = "";
 
@@ -455,58 +477,83 @@
 
   async function loadProducts() {
     if (!sb) {
-      $("products").innerHTML =
-        '<p class="muted">Erro na configuração do Supabase.</p>';
+      if ($("products")) {
+        $("products").innerHTML =
+          '<p class="muted">Erro na configuração do Supabase.</p>';
+      }
 
       return;
     }
 
-    $("products").innerHTML =
-      '<p class="muted">Carregando produtos...</p>';
+    const requestId = ++productsLoadRequest;
 
-    const { data, error } = await sb
-      .from("products")
-      .select("*")
-      .eq("available", true)
-      .order("category")
-      .order("name");
-
-    if (error) {
+    if ($("products")) {
       $("products").innerHTML =
-        '<p class="muted">Erro ao carregar produtos: ' +
-        esc(error.message) +
-        "</p>";
+        '<p class="muted">Carregando produtos...</p>';
+    }
+
+    try {
+      const { data, error } = await sb
+        .from("products")
+        .select(`
+          id,
+          name,
+          description,
+          category,
+          price,
+          image_url
+        `)
+        .eq("available", true)
+        .order("category")
+        .order("name");
+
+      if (requestId !== productsLoadRequest) return;
+
+      if (error) {
+        throw error;
+      }
+
+      products = data || [];
+
+      const categoryExists = products.some(
+        product => product.category === category
+      );
+
+      if (category !== "Todos" && !categoryExists) {
+        category = "Todos";
+      }
+
+      renderCategories();
+      renderProducts();
+      restoreCart();
+      restorePagePosition();
+
+      if (savedCouponCode && cart.length) {
+        if ($("couponCode")) {
+          $("couponCode").value = savedCouponCode;
+        }
+
+        await applyCoupon(savedCouponCode, true);
+
+      } else if ($("couponCode")) {
+        $("couponCode").value = "";
+      }
+
+    } catch (error) {
+      if (requestId !== productsLoadRequest) return;
 
       console.error("Erro ao carregar produtos:", error);
 
-      return;
-    }
-
-    products = data || [];
-
-    const categoryExists = products.some(
-      product => product.category === category
-    );
-
-    if (category !== "Todos" && !categoryExists) {
-      category = "Todos";
-    }
-
-    renderCategories();
-    renderProducts();
-    restoreCart();
-    restorePagePosition();
-
-    // Recupera o cupom salvo e consulta novamente
-    if (savedCouponCode && cart.length) {
-      if ($("couponCode")) {
-        $("couponCode").value = savedCouponCode;
+      if ($("products")) {
+        $("products").innerHTML = `
+          <p class="muted">
+            Erro ao carregar produtos.
+          </p>
+          <p class="muted">
+            ${esc(error.message || "Verifique sua conexão.")}
+          </p>
+        `;
       }
-
-      await applyCoupon(savedCouponCode, true);
-
-    } else if ($("couponCode")) {
-      $("couponCode").value = "";
     }
   }
 
@@ -515,6 +562,8 @@
   // ==========================================
 
   function renderCategories() {
+    if (!$("categories")) return;
+
     const categories = [
       "Todos",
       ...new Set(
@@ -554,9 +603,11 @@
   // ==========================================
 
   function renderProducts() {
-    const search = $("search").value
+    if (!$("products")) return;
+
+    const search = $("search")?.value
       .trim()
-      .toLowerCase();
+      .toLowerCase() || "";
 
     const filtered = products.filter(product => {
       const matchesCategory =
@@ -564,8 +615,8 @@
         product.category === category;
 
       const matchesSearch =
-        String(product.name).toLowerCase().includes(search) ||
-        String(product.category).toLowerCase().includes(search) ||
+        String(product.name || "").toLowerCase().includes(search) ||
+        String(product.category || "").toLowerCase().includes(search) ||
         String(product.description || "").toLowerCase().includes(search);
 
       return matchesCategory && matchesSearch;
@@ -589,6 +640,9 @@
                     src="${esc(product.image_url)}"
                     alt="${esc(product.name)}"
                     loading="lazy"
+                    decoding="async"
+                    width="116"
+                    height="116"
                   >`
                 : '<span class="no-product-image">SEM FOTO</span>'
             }
@@ -598,6 +652,7 @@
               data-add="${esc(product.id)}"
               type="button"
               aria-label="Adicionar ${esc(product.name)} ao carrinho"
+              ${checkoutInProgress ? "disabled" : ""}
             >
               +
             </button>
@@ -633,6 +688,13 @@
   // ==========================================
 
   function addToCart(id) {
+    if (checkoutInProgress) return;
+
+    if (getCartCount() >= MAX_CART_ITEMS) {
+      alert("Limite máximo de 10 itens por pedido.");
+      return;
+    }
+
     const product = products.find(
       item => String(item.id) === String(id)
     );
@@ -661,10 +723,7 @@
   // ==========================================
 
   function renderCart() {
-    const count = cart.reduce(
-      (sum, item) => sum + item.quantity,
-      0
-    );
+    const count = getCartCount();
 
     const subtotal = getSubtotal();
     const fee = Number(cfg.deliveryFee) || 0;
@@ -701,8 +760,17 @@
             </div>
 
             <div>
-              <button data-minus="${esc(item.id)}" type="button">−</button>
-              <button data-plus="${esc(item.id)}" type="button">+</button>
+              <button
+                data-minus="${esc(item.id)}"
+                type="button"
+                ${checkoutInProgress ? "disabled" : ""}
+              >−</button>
+
+              <button
+                data-plus="${esc(item.id)}"
+                type="button"
+                ${checkoutInProgress || count >= MAX_CART_ITEMS ? "disabled" : ""}
+              >+</button>
             </div>
           </div>
         `)
@@ -753,11 +821,18 @@
   // ==========================================
 
   function changeQuantity(id, amount) {
+    if (checkoutInProgress) return;
+
     const item = cart.find(
       product => String(product.id) === String(id)
     );
 
     if (!item) return;
+
+    if (amount > 0 && getCartCount() >= MAX_CART_ITEMS) {
+      alert("Limite máximo de 10 itens por pedido.");
+      return;
+    }
 
     item.quantity += amount;
 
@@ -775,173 +850,253 @@
   // PESQUISA
   // ==========================================
 
-  $("search").addEventListener("input", () => {
-    renderProducts();
-    saveState();
-  });
+  if ($("search")) {
+    $("search").addEventListener("input", () => {
+      renderProducts();
+      saveState();
+    });
+  }
 
   // ==========================================
   // ABRIR E FECHAR CARRINHO
   // ==========================================
 
-  $("openCart").onclick = () => {
-    $("cartModal").hidden = false;
-  };
+  if ($("openCart")) {
+    $("openCart").onclick = () => {
+      if ($("cartModal")) {
+        $("cartModal").hidden = false;
+      }
+    };
+  }
 
-  $("closeCart").onclick = () => {
-    $("cartModal").hidden = true;
-  };
+  if ($("closeCart")) {
+    $("closeCart").onclick = () => {
+      if ($("cartModal")) {
+        $("cartModal").hidden = true;
+      }
+    };
+  }
 
   // ==========================================
   // FINALIZAR PEDIDO
   // ==========================================
 
-  $("checkoutForm").onsubmit = async event => {
-    event.preventDefault();
+  if ($("checkoutForm")) {
+    $("checkoutForm").onsubmit = async event => {
+      event.preventDefault();
 
-    if (!cart.length) {
-      alert("Seu carrinho está vazio.");
-      return;
-    }
+      if (checkoutInProgress) return;
 
-    const name = $("customerName").value.trim();
-    const address = $("customerAddress").value.trim();
-    const payment = $("payment").value;
-    const notes = $("notes").value.trim();
+      checkoutInProgress = true;
 
-    if (!name || !address) {
-      alert("Preencha seu nome e endereço.");
-      return;
-    }
+      const submitButton = $("checkoutForm")
+        .querySelector('[type="submit"]');
 
-    const phone = String(cfg.whatsapp || "").replace(/\D/g, "");
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = "REGISTRANDO PEDIDO...";
+      }
 
-    if (!phone) {
-      alert("Configure o WhatsApp no config.js.");
-      return;
-    }
+      let whatsappWindow = null;
 
-    if (!sb) {
-      alert("Não foi possível conectar ao banco de dados.");
-      return;
-    }
+      try {
+        if (!cart.length) {
+          throw new Error("Seu carrinho está vazio.");
+        }
 
-    // Revalida o cupom antes de montar o pedido
-    if (appliedCoupon) {
-      const code = appliedCoupon.code;
-      const validCoupon = await applyCoupon(code, true);
+        if (getCartCount() > MAX_CART_ITEMS) {
+          throw new Error(
+            "Limite máximo de 10 itens por pedido."
+          );
+        }
 
-      if (!validCoupon) {
-        alert(
-          "Não foi possível confirmar seu cupom. Verifique o código e tente novamente."
+        const name = $("customerName").value.trim();
+        const address = $("customerAddress").value.trim();
+        const payment = $("payment").value;
+        const notes = $("notes").value.trim();
+
+        if (!name || !address) {
+          throw new Error(
+            "Preencha seu nome e endereço."
+          );
+        }
+
+        const phone = String(cfg.whatsapp || "")
+          .replace(/\D/g, "");
+
+        if (!phone) {
+          throw new Error(
+            "Configure o WhatsApp no config.js."
+          );
+        }
+
+        if (!sb) {
+          throw new Error(
+            "Não foi possível conectar ao banco de dados."
+          );
+        }
+
+        // Abre a janela antes de qualquer await
+        // para reduzir o risco de bloqueio do navegador.
+        whatsappWindow = window.open("about:blank", "_blank");
+
+        // Congela os dados do pedido
+        const orderCart = cart.map(item => ({
+          ...item
+        }));
+
+        const orderSubtotal = orderCart.reduce(
+          (sum, item) =>
+            sum + Number(item.price) * item.quantity,
+          0
         );
-        return;
+
+        // Revalida o cupom antes de registrar
+        if (appliedCoupon) {
+          const couponCode = appliedCoupon.code;
+
+          const validCoupon = await applyCoupon(
+            couponCode,
+            true
+          );
+
+          if (!validCoupon) {
+            throw new Error(
+              "Não foi possível confirmar seu cupom. Verifique o código e tente novamente."
+            );
+          }
+        }
+
+        const subtotal = orderSubtotal;
+        const fee = Number(cfg.deliveryFee) || 0;
+
+        const discount = Math.min(
+          Number(appliedCoupon?.discount) || 0,
+          subtotal
+        );
+
+        const total = Math.max(
+          0,
+          subtotal - discount + fee
+        );
+
+        const orderItems = orderCart.map(item => ({
+          product_id: Number(item.id),
+          name: item.name,
+          price: Number(item.price),
+          quantity: Number(item.quantity)
+        }));
+
+        // Registra o pedido no Supabase
+        const { data, error } = await sb.rpc(
+          "create_delivery_order",
+          {
+            p_customer_name: name,
+            p_customer_address: address,
+            p_payment_method: payment,
+            p_items: orderItems,
+            p_subtotal: subtotal,
+            p_discount: discount,
+            p_delivery_fee: fee,
+            p_total: total,
+            p_coupon_code: appliedCoupon?.code || null,
+            p_notes: notes || null
+          }
+        );
+
+        if (error) {
+          throw error;
+        }
+
+        const orderNumber = data?.order_number;
+
+        if (!orderNumber) {
+          throw new Error(
+            "O banco não retornou o número do pedido."
+          );
+        }
+
+        // Monta a mensagem do WhatsApp
+        let message =
+          `*PEDIDO #${orderNumber} - CHOPPERIA GORDE*\n\n`;
+
+        message += `*Cliente:* ${name}\n`;
+        message += `*Endereço:* ${address}\n\n`;
+
+        message += `*PRODUTOS:*\n`;
+
+        orderCart.forEach(item => {
+          message += `${item.quantity}x ${item.name} - ${money(item.price * item.quantity)}\n`;
+        });
+
+        message += `\nSubtotal: ${money(subtotal)}`;
+
+        if (appliedCoupon && discount > 0) {
+          message += `\nCupom: ${appliedCoupon.code}`;
+          message += `\nDesconto: - ${money(discount)}`;
+        }
+
+        message += `\nEntrega: ${money(fee)}`;
+        message += `\n*TOTAL: ${money(total)}*`;
+        message += `\nPagamento: ${payment}`;
+
+        if (notes) {
+          message += `\nObservações: ${notes}`;
+        }
+
+        message += `\n\n*Número do pedido: #${orderNumber}*`;
+
+        const whatsappUrl =
+          `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+
+        if (whatsappWindow) {
+          whatsappWindow.location.href = whatsappUrl;
+        } else {
+          window.location.href = whatsappUrl;
+        }
+
+        // Limpa o estado do carrinho após registrar
+        cart = [];
+        appliedCoupon = null;
+        savedCouponCode = "";
+        couponRequest++;
+
+        if ($("couponCode")) {
+          $("couponCode").value = "";
+        }
+
+        showCouponMessage("");
+        renderCart();
+
+        alert(
+          `Pedido #${orderNumber} registrado com sucesso!`
+        );
+
+      } catch (error) {
+        console.error("Erro ao registrar pedido:", error);
+
+        if (whatsappWindow) {
+          whatsappWindow.close();
+        }
+
+        alert(
+          error.message ||
+          "Não foi possível registrar seu pedido. Tente novamente."
+        );
+
+      } finally {
+        checkoutInProgress = false;
+
+        if (submitButton) {
+          submitButton.disabled = false;
+          submitButton.textContent = "FINALIZAR PEDIDO";
+        }
+
+        renderProducts();
+        renderCart();
       }
-    }
-
-    const subtotal = getSubtotal();
-    const fee = Number(cfg.deliveryFee) || 0;
-
-    const discount = Math.min(
-      Number(appliedCoupon?.discount) || 0,
-      subtotal
-    );
-
-    const total = Math.max(
-      0,
-      subtotal - discount + fee
-    );
-
-    // Produtos salvos como cópia dos dados do momento da compra
-    const orderItems = cart.map(item => ({
-      product_id: Number(item.id),
-      name: item.name,
-      price: Number(item.price),
-      quantity: Number(item.quantity)
-    }));
-
-    // Abre uma janela antes da comunicação com o banco
-    // para evitar bloqueio do navegador ao abrir o WhatsApp
-    const whatsappWindow = window.open("about:blank", "_blank");
-
-    try {
-      // Salva o pedido e recebe a numeração automática
-      const { data, error } = await sb.rpc("create_delivery_order", {
-        p_customer_name: name,
-        p_customer_address: address,
-        p_payment_method: payment,
-        p_items: orderItems,
-        p_subtotal: subtotal,
-        p_discount: discount,
-        p_delivery_fee: fee,
-        p_total: total,
-        p_coupon_code: appliedCoupon?.code || null,
-        p_notes: notes || null
-      });
-
-      if (error) {
-        throw error;
-      }
-
-      const orderNumber = data?.order_number;
-
-      if (!orderNumber) {
-        throw new Error("O banco não retornou o número do pedido.");
-      }
-
-      // Monta a mensagem do WhatsApp
-      let message = `*PEDIDO #${orderNumber} - CHOPPERIA GORDE*\n\n`;
-
-      message += `*Cliente:* ${name}\n`;
-      message += `*Endereço:* ${address}\n\n`;
-
-      message += `*PRODUTOS:*\n`;
-
-      cart.forEach(item => {
-        message += `${item.quantity}x ${item.name} - ${money(item.price * item.quantity)}\n`;
-      });
-
-      message += `\nSubtotal: ${money(subtotal)}`;
-
-      if (appliedCoupon && discount > 0) {
-        message += `\nCupom: ${appliedCoupon.code}`;
-        message += `\nDesconto: - ${money(discount)}`;
-      }
-
-      message += `\nEntrega: ${money(fee)}`;
-      message += `\n*TOTAL: ${money(total)}*`;
-      message += `\nPagamento: ${payment}`;
-
-      if (notes) {
-        message += `\nObservações: ${notes}`;
-      }
-
-      message += `\n\n*Número do pedido: #${orderNumber}*`;
-
-      const whatsappUrl =
-        `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-
-      if (whatsappWindow) {
-        whatsappWindow.location.href = whatsappUrl;
-      } else {
-        window.location.href = whatsappUrl;
-      }
-
-      alert(`Pedido #${orderNumber} registrado com sucesso!`);
-
-    } catch (error) {
-      console.error("Erro ao registrar pedido:", error);
-
-      if (whatsappWindow) {
-        whatsappWindow.close();
-      }
-
-      alert(
-        "Não foi possível registrar seu pedido. Tente novamente.\n" +
-        (error.message || "")
-      );
-    }
-  };
+    };
+  }
 
   // ==========================================
   // INICIAR SISTEMA
@@ -950,6 +1105,5 @@
   loadProducts();
 
   console.log("✅ DeliveryGorde carregado com sucesso!");
-
 
 })();
